@@ -19,6 +19,12 @@ import rebased
 ROOT = build.ROOT
 
 
+def lld(cc):
+    """The linker of the clang used: ld.lld.exe in a Windows toolchain, ld.lld elsewhere."""
+    exe = Path(cc).with_name("ld.lld.exe")
+    return exe if exe.exists() else exe.with_name("ld.lld")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--game', default='ss2', choices=sorted(build.GAMES))
@@ -70,7 +76,7 @@ def main():
         command = [bindir / 'ld.lld.exe', '-flavor', 'darwin', '-arch', 'arm64_32', '-platform_version', 'watchos', '9.0', '9.0',
                    '-e', '_ss_guest_entry', '-pagezero_size', '0x0A000000', '-pie', '-no_fixup_chains', '-map', out / 'image.map']
     else:
-        command = [bindir / 'ld.lld.exe', '-m', 'elf32_x86_64', '-pie', '--no-dynamic-linker', '-T', ROOT / 'runtime/guest/android.ld',
+        command = [lld(cc), '-m', 'elf32_x86_64', '-pie', '--no-dynamic-linker', '-T', ROOT / 'runtime/guest/android.ld',
                    *['--wrap=' + n for n in link.WRAPS], '-z', 'noexecstack', '-z', 'max-page-size=0x4000']
     subprocess.run([str(c) for c in [*command, '-o', image, '@' + str(response)]], check=True)
     print('%s: rebased GBA memory; %d functions still stubbed' % (image.relative_to(ROOT), len(stubs)))

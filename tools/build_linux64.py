@@ -25,27 +25,47 @@ from launcher_art import SIDE_ART
 ROOT = build.ROOT
 
 
+def sdl_paths():
+    """SDL3 development files for the host: the sysroot's, or the system's through pkg-config."""
+    if shutil.which("pkg-config"):
+        done = subprocess.run(["pkg-config", "--cflags-only-I", "sdl3"], capture_output=True, text=True)
+        include = [flag[2:] for flag in done.stdout.split() if flag.startswith("-I")]
+        done = subprocess.run(["pkg-config", "--variable=libdir", "sdl3"], capture_output=True, text=True)
+        libdir = done.stdout.strip() or "/usr/lib"
+        if include:
+            return include, Path(libdir)
+    return ["/usr/include"], Path("/usr/lib")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--game", default="ss2", choices=sorted(build.GAMES))
     args = parser.parse_args()
-    base = Path(os.environ.get("SHININGSOURCE_LINUX_SYSROOT", "D:/01Claude/ReKHCoM-build/linux/amd64"))
-    if not (base / "sysroot").is_dir() or not (base / "sdl/lib").is_dir():
-        sys.exit("Linux sysroot not found: set SHININGSOURCE_LINUX_SYSROOT")
-    done = subprocess.run([sys.executable, str(ROOT / "tools/build_android_image.py"), "--game", args.game, "--abi", "x86_64", "-j", "4"])
+    base = Path(os.environ["SHININGSOURCE_LINUX_SYSROOT"]) if os.environ.get("SHININGSOURCE_LINUX_SYSROOT") else None
+    if base and not ((base / "sysroot").is_dir() and (base / "sdl/lib").is_dir()):
+        sys.exit("SHININGSOURCE_LINUX_SYSROOT has no sysroot/ or sdl/: unset it to build with the native toolchain")
+    native = base is None
+    if native:
+        sdl_include, sdl_lib = sdl_paths()       # the distribution's SDL3 development files
+        target = ["--target=x86_64-linux-gnu"]
+    else:
+        sdl_include, sdl_lib = [str(base / "sdl/include")], base / "sdl/lib"
+        target = ["--target=x86_64-linux-gnu", "--sysroot=" + str(base / "sysroot")]
+    done = subprocess.run([sys.executable, str(ROOT / "tools/build_android_image.py"), "--game", args.game, "--abi", "x86_64",
+                           "-j", str(os.cpu_count() or 4)])
     if done.returncode:
         sys.exit("the relocatable game image did not build")
     image = ROOT / "build/android/images/x86_64" / args.game / ("%s_game.elf" % args.game)
     out = ROOT / "build/linux64" / args.game
     (out / "lib").mkdir(parents=True, exist_ok=True)
     host = out / ("%s_linux64" % args.game)
-    done = subprocess.run([build.clang(), "--target=x86_64-linux-gnu", "--sysroot=" + str(base / "sysroot"), "-fuse-ld=lld",
+    done = subprocess.run([build.clang(), *target, "-fuse-ld=lld",
                            "-DSS_REBASED_HOST=1", "-DSS_HOST_VERSION=\"0.9.6\"",
-                           "-O2", "-g", "-Wall", "-I", str(ROOT / "runtime/include"), "-I", str(base / "sdl/include"),
+                           "-O2", "-g", "-Wall", "-I", str(ROOT / "runtime/include"), *[f"-I{x}" for x in sdl_include],
                            *ra_build.flags(handheld=False),
                            str(ROOT / "runtime/host64/host_linux.c"), str(ROOT / "runtime/win32/plat_sdl.c"), str(ROOT / "runtime/plat/net_udp.c"),
                            *[str(p) for p in ra_build.sources()], "-o", str(host),
-                           "-L", str(base / "sdl/lib"), "-lSDL3", "-lm", *ra_build.LIBRARIES, "-Wl,-rpath,$ORIGIN/lib"], capture_output=True, text=True)
+                           "-L", str(sdl_lib), "-lSDL3", "-lm", *ra_build.LIBRARIES, "-Wl,-rpath,$ORIGIN/lib"], capture_output=True, text=True)
     if done.returncode:
         print(done.stderr[-3000:])
         sys.exit("the Linux host did not build")
@@ -57,10 +77,12 @@ def main():
     for name, source in ra_build.package_files().items():     # RetroAchievements: SS_RA_DIR=<this folder> evaluates them
         (out / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, out / name)
-    for library in (base / "sdl/lib").glob("libSDL3.so.0*"):
-        if not library.is_symlink():
-            shutil.copy2(library, out / "lib/libSDL3.so.0")
-    print("%s and %s (cross-compiled; run it on Linux to test)" % (host.relative_to(ROOT), image.name))
+    if not native:                                            # a sysroot's SDL3 travels with the program; the system's does not
+        for library in (base / "sdl/lib").glob("libSDL3.so.0*"):
+            if not library.is_symlink():
+                shutil.copy2(library, out / "lib/libSDL3.so.0")
+    print("%s and %s%s" % (host.relative_to(ROOT), image.name,
+                           " (cross-compiled; run it on Linux to test)" if not native else " (native build)"))
     return 0
 
 

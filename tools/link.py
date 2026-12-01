@@ -28,6 +28,8 @@ ADDRESS = re.compile(r'gUnk_(0[2-9A-E][0-9A-F]{6})([-+]\d+)?$')
 
 def nm(args):
     exe = Path(build.clang()).with_name("llvm-nm.exe")
+    if not exe.exists():        # a toolchain on Linux or macOS ships llvm-nm without the .exe suffix
+        exe = Path(shutil.which("llvm-nm") or exe.with_name("llvm-nm"))
     return subprocess.run([str(exe), *args], capture_output=True, text=True).stdout
 
 
