@@ -692,6 +692,16 @@
    "why": "Restored Multiplayer Audio: companion hurt voice at the existing action/animation transition only. State13 excludes the local actor; repeated records do not replay the cue. Preserve class8 voice mapping.",
    "find": "                    temp_r0_151 = ((u8) M2C_FIELD(sp180, u8 *, 3) >> 4) + 0x10;",
    "replace": "                    if (((struct PlayerD368 *)arg0)->f20 == 0xD)\n                        ss_remote_sfx_event(((struct PlayerD368 *)arg0)->fC == 8 ? 0x4B : ((struct PlayerD368 *)arg0)->fC + 0x45);\n                    temp_r0_151 = ((u8) M2C_FIELD(sp180, u8 *, 3) >> 4) + 0x10;"
+  },
+  {
+   "why": "The link's per-player record (t6_players135, sub_080135C4) recalculates the local player's stats through sub_0801E024, whose definition (code_0801AAF8.c) takes the record POINTER, as the other caller (code_08073E2C.c) passes it. Declared here as a 0x14C-byte struct by value, the port's ABI adapter fed the definition the struct copy's first word instead of the record address: online, the per-player entity task then recalculated stats through a wild pointer (the Linux-x64 crash of issue 7 during the first scene's set-up). Pass the record by its address, as the definition reads it.",
+   "find": "extern void t6_init135(struct T6Player135) asm(\"sub_0801E024\");",
+   "replace": "extern void t6_init135(void *record) asm(\"sub_0801E024\");"
+  },
+  {
+   "why": "The same call, with the record passed by its address once t6_init135 takes a pointer (see the declaration patch above in this file).",
+   "find": "        t6_init135(t6_players135[id]);",
+   "replace": "        t6_init135(&t6_players135[id]);"
   }
  ],
  "code_08073E2C.c": [
