@@ -11,7 +11,7 @@
   <img alt="Graphics: SDL3" src="https://img.shields.io/badge/graphics-SDL3-476c65">
   <img alt="Online: 2–4 players" src="https://img.shields.io/badge/online-2%E2%80%934%20players-d6a647">
   <img alt="Status: in development" src="https://img.shields.io/badge/status-in%20development-194b40">
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue">
+  <img alt="License: source-available" src="https://img.shields.io/badge/license-source--available-red">
 </p>
 
 **ShiningSource** is a native port of **Shining Soul II** for Windows, Linux and
@@ -306,7 +306,7 @@ Built on the Shining Soul II decompilation and its contributors, including
 decompilation. Sister projects: [ReKHCoM](https://github.com/MatyMeatBoy/ReKHCoM)
 and [GBANoCable](https://github.com/MatyMeatBoy/GBANoCable).
 
-The port's code is MIT ([LICENSE](LICENSE)); SDL3, Dear ImGui and rcheevos keep
+The port's code is source-available: you may read it and build it for personal use, but not redistribute it or publish ports or forks without written permission ([LICENSE](LICENSE)); SDL3, Dear ImGui and rcheevos keep
 their own licenses. The games belong to their owners. This project distributes
 none of their data: without your own cartridge dump it does nothing. The
 pictures of the game on this page are there to show what the port does.
