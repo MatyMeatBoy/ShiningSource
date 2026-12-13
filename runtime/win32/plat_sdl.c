@@ -76,14 +76,14 @@ static int display_paced;
  * launcher's settings file in the working folder ("key=value" lines). At start the variable decides when it is
  * set, else the file, else the default; the menu writes what it changes back to the file (see "options menu"). */
 enum { SET_MODE, SET_BORDER, SET_STYLE, SET_SIDES, SET_WINDOW_MODE, SET_VSYNC, SET_VOLUME, SET_SMOOTH, SET_SKIP,
-       SET_BARS, SET_TOWN_SPAWN, SET_STASH, SET_SHADER, SET_GBA_COLOR, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_BOSS_SUMMONS, SET_LOW_LATENCY, SET_COUNT };
+       SET_BARS, SET_TOWN_SPAWN, SET_STASH, SET_EVADE_FIX, SET_SHADER, SET_GBA_COLOR, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_BOSS_SUMMONS, SET_LOW_LATENCY, SET_COUNT };
 static const char *const setting_keys[SET_COUNT] = { "mode", "border", "border_style", "sides", "window_mode", "vsync", "volume", "smooth", "skip", "qol_bars",
-                                                     "qol_town_spawn", "qol_stash", "shader", "gba_color", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro", "fix_boss_summons", "low_latency" };
+                                                     "qol_town_spawn", "qol_stash", "qol_evade_fix", "shader", "gba_color", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro", "fix_boss_summons", "low_latency" };
 static const char *const setting_variables[SET_COUNT] = { "SS_MODE", "SS_BORDER", "SS_BORDER_STYLE", "SS_SIDES", "SS_WINDOW_MODE", "SS_VSYNC",
-                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_QOL_TOWN_SPAWN", "SS_QOL_STASH", "SS_SHADER", "SS_GBA_COLOR", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
+                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_QOL_TOWN_SPAWN", "SS_QOL_STASH", "SS_QOL_EVADE_FIX", "SS_SHADER", "SS_GBA_COLOR", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
                                                           "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO", "SS_FIX_BOSS_SUMMONS", "SS_LOW_LATENCY" };
 static char setting_file[SET_COUNT][64];        /* includes the ten comma-separated controller bindings */
-static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_qol_town_spawn, option_qol_stash, option_shader, option_gba_color, vsync_refused;
+static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_qol_town_spawn, option_qol_stash, option_qol_evade_fix, option_shader, option_gba_color, vsync_refused;
 static enum ss_window_mode option_window_mode = SS_WINDOW_WINDOWED;
 #ifndef __ANDROID__
 static enum ss_window_mode last_fullscreen_mode = SS_WINDOW_BORDERLESS;
@@ -580,6 +580,9 @@ int ss_plat_video_init(const char *title)
         text = setting_text(SET_STASH);
         option_qol_stash = text && text[0] == '1';
         ss_qol_set_stash(option_qol_stash);
+        text = setting_text(SET_EVADE_FIX);
+        option_qol_evade_fix = text && text[0] == '1';
+        ss_qol_set_evade_fix(option_qol_evade_fix);
         text = setting_text(SET_REMOTE_SFX);
         option_remote_sfx = !(text && text[0] == '0');
         ss_remote_sfx_set_enabled(option_remote_sfx);
@@ -2151,7 +2154,7 @@ static uint16_t touch_buttons(int width, int height)
  * reset (the textures are made again, as when the graphics device was reset). With it set, what the menu does is
  * written to stderr. */
 enum { ITEM_RESUME, ITEM_MODE, ITEM_BORDER, ITEM_STYLE, ITEM_SIDES, ITEM_WINDOW_MODE, ITEM_VSYNC, ITEM_VOLUME, ITEM_SMOOTH, ITEM_SKIP,
-       ITEM_BARS, ITEM_TOWN_SPAWN, ITEM_STASH, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_BOSS_SUMMONS, ITEM_LOW_LATENCY, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
+       ITEM_BARS, ITEM_TOWN_SPAWN, ITEM_STASH, ITEM_EVADE_FIX, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_BOSS_SUMMONS, ITEM_LOW_LATENCY, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
 static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
 static int menu_language_error;
@@ -2191,6 +2194,7 @@ static int menu_items(int *items)
     items[n++] = ITEM_BARS;             /* experimental: the triggers step the L and R bars backwards */
     items[n++] = ITEM_TOWN_SPAWN;       /* experimental: spawn in town square instead of inn bed */
     items[n++] = ITEM_STASH;            /* experimental: shared town storage across characters */
+    items[n++] = ITEM_EVADE_FIX;        /* fix-qol: Brawler Evade skill bonus (4% per level) */
 #ifdef SS_FB_HOST
     if (!fb_on)                         /* the framebuffer's direct path has no filters */
 #endif
@@ -2226,6 +2230,7 @@ static const char *item_label(int item)
         { "LT/RT: bars", "LT/RT : barres", "LT/RT: Leisten", "LT/RT: barre", "LT/RT: barras" },
         { "Start in the square", "Départ sur la place", "Start am Platz", "Inizio in piazza", "Empezar en la plaza" },
         { "Shared storage", "Coffre partagé", "Geteiltes Lager", "Deposito comune", "Almacén compartido" },
+        { "Fix: Evade", "Corr.: Esquive", "Fix: Ausweichen", "Fix: Schivata", "Corr.: Evasión" },
         { "Filter", "Filtre", "Filter", "Filtro", "Filtro" },
         { "GBA colors", "Couleurs GBA", "GBA-Farben", "Colori GBA", "Colores GBA" },
         { "Large gauges", "Grandes jauges", "Große Anzeigen", "Indicatori grandi", "Indicadores grandes" },
@@ -2279,6 +2284,7 @@ static const char *item_value(int item, char *buffer, size_t capacity)
     case ITEM_BARS: return ss_qol_bars() ? on : off;
     case ITEM_TOWN_SPAWN: return option_qol_town_spawn ? on : off;
     case ITEM_STASH: return option_qol_stash ? on : off;
+    case ITEM_EVADE_FIX: return option_qol_evade_fix ? on : off;
     case ITEM_SHADER: {
         static const char *const shader_names[SHADER_COUNT] = { NULL, "Sharp Bilinear", "LCD Grid", "LCD RGB", "Scanlines", "CRT", "Scale2x" };
         return option_shader == SHADER_OFF ? off : shader_names[option_shader];
@@ -2304,7 +2310,7 @@ static void setting_value(int which, char *out, size_t capacity)
 {
     int number = which == SET_BORDER ? border : which == SET_STYLE ? border_style : which == SET_SIDES ? sides_field
                  : which == SET_VSYNC ? option_vsync : which == SET_VOLUME ? option_volume
-                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_TOWN_SPAWN ? option_qol_town_spawn : which == SET_STASH ? option_qol_stash : which == SET_SHADER ? option_shader : which == SET_GBA_COLOR ? option_gba_color : which == SET_HUD ? option_hud
+                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_TOWN_SPAWN ? option_qol_town_spawn : which == SET_STASH ? option_qol_stash : which == SET_EVADE_FIX ? option_qol_evade_fix : which == SET_SHADER ? option_shader : which == SET_GBA_COLOR ? option_gba_color : which == SET_HUD ? option_hud
                  : which == SET_REMOTE_SFX ? option_remote_sfx : which == SET_WIDE_PRO ? option_wide_pro
                  : which == SET_BOSS_SUMMONS ? option_boss_summons : option_skip;
 #ifdef SS_FB_HOST
@@ -2497,6 +2503,11 @@ static void item_change(int item, int step)
         option_qol_stash = !option_qol_stash;
         ss_qol_set_stash(option_qol_stash);
         which = SET_STASH;
+        break;
+    case ITEM_EVADE_FIX:
+        option_qol_evade_fix = !option_qol_evade_fix;
+        ss_qol_set_evade_fix(option_qol_evade_fix);
+        which = SET_EVADE_FIX;
         break;
     case ITEM_SHADER:
         option_shader = (option_shader + step + SHADER_COUNT) % SHADER_COUNT;

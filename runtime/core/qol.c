@@ -289,3 +289,20 @@ void ss_qol_stash_tabs_before_flash_save(uint16_t *flash_tabs)
         has_personal_tabs = 1;
     }
 }
+
+/* Fix-QoL: Brawler Evade skill bonus (4% per level), off unless SS_QOL_EVADE_FIX=1. */
+static int evade_fix_enabled = -1;
+
+void ss_qol_set_evade_fix(int on)
+{
+    evade_fix_enabled = on ? 1 : 0;
+}
+
+int ss_qol_evade_fix(void)
+{
+    if (evade_fix_enabled < 0) {
+        const char *text = getenv("SS_QOL_EVADE_FIX");
+        evade_fix_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return evade_fix_enabled;
+}
