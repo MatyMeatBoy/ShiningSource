@@ -91,6 +91,23 @@ int ss_qol_town_spawn(void)
     return town_spawn_enabled;
 }
 
+/* Fix-QoL: Brawler Evade skill bonus (4% per level), off unless SS_QOL_EVADE_FIX=1. */
+static int evade_fix_enabled = -1;
+
+void ss_qol_set_evade_fix(int on)
+{
+    evade_fix_enabled = on ? 1 : 0;
+}
+
+int ss_qol_evade_fix(void)
+{
+    if (evade_fix_enabled < 0) {
+        const char *text = getenv("SS_QOL_EVADE_FIX");
+        evade_fix_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return evade_fix_enabled;
+}
+
 /* Shared storage (stash) across all character slots, off unless SS_QOL_STASH=1 or enabled in Options.
  * Each character keeps its own personal storage in personal_stash (preserved in shiningsource.sav), while
  * shared storage lives in <save_path>.stash. Live toggling (Esc or F9) swaps between them outside shops/storage. */

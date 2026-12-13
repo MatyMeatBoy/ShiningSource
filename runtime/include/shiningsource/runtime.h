@@ -250,6 +250,8 @@ void ss_qol_set_bars(int on);
 int ss_qol_bars(void);
 void ss_qol_set_town_spawn(int on);
 int ss_qol_town_spawn(void);
+void ss_qol_set_evade_fix(int on);
+int ss_qol_evade_fix(void);
 void ss_qol_set_stash(int on);
 int ss_qol_stash(void);
 void ss_qol_stash_tabs_sync(uint16_t *tabs);
