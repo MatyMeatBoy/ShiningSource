@@ -1009,5 +1009,22 @@
    "find": "        sub_08009930(0, 0);",
    "replace": "        {\n            extern s32 gUnk_030056FC;\n            s32 i;\n            for (i = 0; i <= 4; i++) {\n                u32 tc = (u32)((u8 *)&gUnk_03004220 + i * 0x28);\n                if ((gUnk_030056FC & (1 << i)) || sub_08000470(tc) != 0)\n                    sub_080003A8(tc);\n            }\n            gUnk_030056FC = 0;\n        }\n        sub_08009930(0, 0);"
   }
+ ],
+ "code_0802FEA0.c": [
+  {
+   "why": "Port fix (sub_080392B4): pack cmd[2], amount, and tail[8] into a single contiguous 16-byte struct so the compiler cannot reorder amount before cmd or drop tail[8] and let sub_0805AB20 corrupt saved registers on the coroutine stack.",
+   "find": " u8 unused[16];s16 cmd[2];volatile u32 amount;u8 tail[8];",
+   "replace": " struct { s16 kind[2]; volatile u32 amount; u8 tail[8]; } cmd_rec = {{0, 0}, 0, {0}};"
+  },
+  {
+   "why": "Port fix (sub_080392B4): point data at the contiguous cmd_rec.kind buffer.",
+   "find": " data=cmd;",
+   "replace": " data=cmd_rec.kind;"
+  },
+  {
+   "why": "Port fix (sub_080392B4): store currency reward amount into cmd_rec.amount.",
+   "find": " do{*out=kind;amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));",
+   "replace": " do{*out=kind;cmd_rec.amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));"
+  }
  ]
 }
