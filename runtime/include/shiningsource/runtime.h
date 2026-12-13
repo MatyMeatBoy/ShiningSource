@@ -252,6 +252,8 @@ void ss_qol_set_bars(int on);
 int ss_qol_bars(void);
 void ss_qol_set_town_spawn(int on);
 int ss_qol_town_spawn(void);
+void ss_qol_set_counter_fix(int on);
+int ss_qol_counter_fix(void);
 int ss_fix_boss_summons(void);
 void ss_set_fix_boss_summons(int on);
 void ss_qol_set_stash(int on);
