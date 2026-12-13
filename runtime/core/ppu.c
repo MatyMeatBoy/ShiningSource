@@ -174,7 +174,7 @@ static int page_open(void)
         uint16_t cnt = IO16(0x08 + n * 2);
         const uint16_t *map = (const uint16_t *)(VRAM + ((cnt >> 8) & 31) * 0x800);
         int scroll_x = IO16(0x10 + n * 4), scroll_y = IO16(0x12 + n * 4);
-        if (view.bg[n].map || !(IO16(0) & (0x100 << n)))
+        if (view.bg[n].map || !(IO16(0) & (0x100 << n)) || (cnt & 3) >= 2)
             continue;
         for (ty = 0; ty < 13; ty++) {
             const uint16_t *row = map + (((ty * 8 + scroll_y) & 255) >> 3) * 32;
