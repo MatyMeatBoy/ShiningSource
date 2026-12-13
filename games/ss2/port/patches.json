@@ -1022,9 +1022,14 @@
    "replace": " data=cmd_rec.kind;"
   },
   {
-   "why": "Port fix (sub_080392B4): store currency reward amount into cmd_rec.amount.",
-   "find": " do{*out=kind;amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));",
-   "replace": " do{*out=kind;cmd_rec.amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));"
+   "why": "Port fix (sub_080392B4): store currency reward amount into cmd_rec.amount (removedA).",
+   "find": "removedA: value=3000;sends=0;out=data;kind=10;\n do{*out=kind;amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));",
+   "replace": "removedA: value=3000;sends=0;out=data;kind=10;\n do{*out=kind;cmd_rec.amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));"
+  },
+  {
+   "why": "Port fix (sub_080392B4): store currency reward amount into cmd_rec.amount (removedB).",
+   "find": "removedB: value=10000;sends=0;out=data;kind=10;\n do{*out=kind;amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));",
+   "replace": "removedB: value=10000;sends=0;out=data;kind=10;\n do{*out=kind;cmd_rec.amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));"
   }
  ]
 }
