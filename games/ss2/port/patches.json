@@ -531,6 +531,16 @@
    "why": "Skip scene online: the introduction ends on Start only in a single-player game (gUnk_03002838 is the title menu's choice). While the port's skip is under way (every player voted, runtime/core/scene.c) it ends in any game, through the game's own exit.",
    "find": "#define SKIP_KEYS() if ((keys86860 & 8) && gUnk_03002838 == 0) skip = 1\n#define SKIP_KEYS2() if (sub_0801AAE0() != 0 && (keys86860 & 8) && gUnk_03002838 == 0) skip = 1",
    "replace": "int ss_skip_request(void);\n#define SKIP_KEYS() if (((keys86860 & 8) && gUnk_03002838 == 0) || ss_skip_request()) skip = 1\n#define SKIP_KEYS2() if (sub_0801AAE0() != 0 && (((keys86860 & 8) && gUnk_03002838 == 0) || ss_skip_request())) skip = 1"
+  },
+  {
+   "why": "Port fix: replace pc->c with direct gMgr82->stock[s].count so native x86_64 reads the destination slot count instead of mis-indexing and duplicating money.",
+   "find": "vv = pc->c + gMgr82->held.count;",
+   "replace": "vv = gMgr82->stock[s].count + gMgr82->held.count;"
+  },
+  {
+   "why": "Port fix: write back directly to gMgr82->stock[s].count instead of pc->c.",
+   "find": "pc->c = vv;",
+   "replace": "gMgr82->stock[s].count = vv;"
   }
  ],
  "code_080443EC.c": [
