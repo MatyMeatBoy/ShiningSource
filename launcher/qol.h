@@ -25,6 +25,8 @@ static void qol_keys(int *out)
 static void qol_environment()
 {
     SetEnvironmentVariableA("SS_QOL_BARS", setting("qol_bars", "0") == "1" ? "1" : nullptr);
+    SetEnvironmentVariableA("SS_SHADER", setting("shader").empty() ? nullptr : setting("shader").c_str());
+    SetEnvironmentVariableA("SS_GBA_COLOR", setting("gba_color", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_KEYS_QOL", setting("keys_qol").empty() ? nullptr : setting("keys_qol").c_str());
 }
 
@@ -87,5 +89,18 @@ static void qol_page(const ImVec4 &gold, const ImVec4 &dim)
         settings.erase("keys_qol");
         save_settings();
         qol_capture = -1;
+    }
+    ImGui::Spacing();
+    static const char *const shaders[] = { "Off", "Sharp Bilinear", "LCD Grid", "LCD RGB", "Scanlines", "CRT", "Scale2x" };
+    int shader = atoi(setting("shader", "0").c_str());
+    if (shader < 0 || shader > 6) shader = 0;
+    if (ImGui::Combo("Shader", &shader, shaders, 7)) {
+        settings["shader"] = std::to_string(shader);
+        save_settings();
+    }
+    bool gba_color = setting("gba_color", "0") == "1";
+    if (ImGui::Checkbox(text("GBA color correction", "Correcci\xC3\xB3n de color GBA"), &gba_color)) {
+        settings["gba_color"] = gba_color ? "1" : "0";
+        save_settings();
     }
 }
