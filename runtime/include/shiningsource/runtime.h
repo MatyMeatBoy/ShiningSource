@@ -248,6 +248,14 @@ uint16_t ss_qol_scripted(unsigned long mask);
 int ss_qol_bar_back(int bar);
 void ss_qol_set_bars(int on);
 int ss_qol_bars(void);
+void ss_qol_set_stash(int on);
+int ss_qol_stash(void);
+void ss_qol_stash_tabs_sync(uint16_t *tabs);
+void ss_qol_stash_tabs_before_flash_save(uint16_t *flash_tabs);
+void ss_qol_stash_load(uint8_t *stash, uint32_t size);
+void ss_qol_stash_save(const uint8_t *stash, uint32_t size);
+void ss_qol_stash_before_flash_save(uint8_t *flash_stash, uint32_t size);
+const char *ss_flash_get_path(void);
 
 /* Handle window events without showing a frame (used while a frame waits for the network). */
 void ss_plat_pump(void);

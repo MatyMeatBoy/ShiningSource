@@ -64,14 +64,14 @@ static int display_paced;
  * launcher's settings file in the working folder ("key=value" lines). At start the variable decides when it is
  * set, else the file, else the default; the menu writes what it changes back to the file (see "options menu"). */
 enum { SET_MODE, SET_BORDER, SET_STYLE, SET_SIDES, SET_WINDOW_MODE, SET_VSYNC, SET_VOLUME, SET_SMOOTH, SET_SKIP,
-       SET_BARS, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_COUNT };
+       SET_BARS, SET_STASH, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_COUNT };
 static const char *const setting_keys[SET_COUNT] = { "mode", "border", "border_style", "sides", "window_mode", "vsync", "volume", "smooth", "skip", "qol_bars",
-                                                     "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro" };
+                                                     "qol_stash", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro" };
 static const char *const setting_variables[SET_COUNT] = { "SS_MODE", "SS_BORDER", "SS_BORDER_STYLE", "SS_SIDES", "SS_WINDOW_MODE", "SS_VSYNC",
-                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
+                                                          "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_QOL_STASH", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
                                                           "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO" };
 static char setting_file[SET_COUNT][64];        /* includes the ten comma-separated controller bindings */
-static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, vsync_refused;
+static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_qol_stash, vsync_refused;
 static enum ss_window_mode option_window_mode = SS_WINDOW_WINDOWED;
 #ifndef __ANDROID__
 static enum ss_window_mode last_fullscreen_mode = SS_WINDOW_BORDERLESS;
@@ -534,6 +534,9 @@ int ss_plat_video_init(const char *title)
         option_skip = !(text && text[0] == '0');
         if (!getenv("SS_SKIP") && text)
             ss_skip_set_enabled(option_skip);
+        text = setting_text(SET_STASH);
+        option_qol_stash = text && text[0] == '1';
+        ss_qol_set_stash(option_qol_stash);
         text = setting_text(SET_REMOTE_SFX);
         option_remote_sfx = !(text && text[0] == '0');
         ss_remote_sfx_set_enabled(option_remote_sfx);
@@ -1039,6 +1042,11 @@ static void handle_event(const SDL_Event *event)
     }
     if (event->type == SDL_EVENT_GAMEPAD_REMAPPED && gamepad && SDL_GetGamepadID(gamepad) == event->gdevice.which)
         configure_pad();
+    if (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_F9 && !event->key.repeat && !menu_open) {
+        extern void ss_plat_status(const char *text);
+        void toggle_stash_hotkey(void);
+        toggle_stash_hotkey();
+    }
     if (event->type == SDL_EVENT_KEY_DOWN && event->key.scancode == SDL_SCANCODE_F11) {
 #ifdef __ANDROID__
         SDL_SetWindowFullscreen(window, !(SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN));
@@ -1713,7 +1721,7 @@ static uint16_t touch_buttons(int width, int height)
  * reset (the textures are made again, as when the graphics device was reset). With it set, what the menu does is
  * written to stderr. */
 enum { ITEM_RESUME, ITEM_MODE, ITEM_BORDER, ITEM_STYLE, ITEM_SIDES, ITEM_WINDOW_MODE, ITEM_VSYNC, ITEM_VOLUME, ITEM_SMOOTH, ITEM_SKIP,
-       ITEM_BARS, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
+       ITEM_BARS, ITEM_STASH, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
 enum { INFO_LINES = 8, INFO_BYTES = 96 };
 static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
@@ -1752,6 +1760,7 @@ static int menu_items(int *items)
     items[n++] = ITEM_SMOOTH;
     items[n++] = ITEM_SKIP;
     items[n++] = ITEM_BARS;             /* experimental: the triggers step the L and R bars backwards */
+    items[n++] = ITEM_STASH;            /* experimental: shared town storage across characters */
     if (!classic)
         items[n++] = ITEM_WIDE_PRO;
     items[n++] = ITEM_LANGUAGE;
@@ -1773,6 +1782,7 @@ static const char *item_label(int item)
         { "Smooth fast blinking", "Atténuer le clignotement", "Schnelles Blinken glätten", "Attenua lampeggi rapidi", "Suavizar parpadeo rápido" },
         { "Skip scene with Start", "Passer la scène avec Start", "Szene mit Start überspringen", "Salta scena con Start", "Saltar escena con Start" },
         { "LT / RT: bars backwards", "LT / RT : barres en arrière", "LT / RT: Leisten rückwärts", "LT / RT: barre indietro", "LT / RT: barras hacia atrás" },
+        { "Shared storage", "Coffre partagé", "Geteiltes Lager", "Deposito condiviso", "Almacén compartido" },
         { "Experimental: larger status", "Expérimental : état agrandi", "Experimentell: größere Anzeige", "Sperimentale: stato ingrandito", "Experimental: indicadores grandes" },
         { "Restored Multiplayer Audio", "Audio multijoueur restauré", "Mehrspieler-Audio wiederhergestellt", "Audio multigiocatore ripristinato", "Audio Multijugador Restaurado" },
         { "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro" },
@@ -1822,6 +1832,7 @@ static const char *item_value(int item, char *buffer, size_t capacity)
     case ITEM_SMOOTH: return option_smooth ? on : off;
     case ITEM_SKIP: return option_skip ? on : off;
     case ITEM_BARS: return ss_qol_bars() ? on : off;
+    case ITEM_STASH: return option_qol_stash ? on : off;
     case ITEM_HUD: return option_hud ? on : off;
     case ITEM_REMOTE_SFX: return option_remote_sfx ? on : off;
     case ITEM_WIDE_PRO: return option_wide_pro ? on : off;
@@ -1838,7 +1849,7 @@ static void setting_value(int which, char *out, size_t capacity)
 {
     int number = which == SET_BORDER ? border : which == SET_STYLE ? border_style : which == SET_SIDES ? sides_field
                  : which == SET_VSYNC ? option_vsync : which == SET_VOLUME ? option_volume
-                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_HUD ? option_hud
+                 : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_STASH ? option_qol_stash : which == SET_HUD ? option_hud
                  : which == SET_REMOTE_SFX ? option_remote_sfx : which == SET_WIDE_PRO ? option_wide_pro : option_skip;
     if (which == SET_MODE)
         SDL_snprintf(out, capacity, "%s", classic ? "classic" : "enhanced");
@@ -1924,6 +1935,22 @@ static void save_settings(void)
 #endif
 }
 
+void toggle_stash_hotkey(void)
+{
+    option_qol_stash = !option_qol_stash;
+    ss_qol_set_stash(option_qol_stash);
+    settings_changed |= 1u << SET_STASH;
+    save_settings();
+    if (notice_count > 0 && notices[0].icon == NULL) {
+        notice_age = 0;
+        notice_count = 0;
+    }
+    ss_plat_notice(ui_text("Shared storage", "Coffre partagé", "Geteiltes Lager", "Deposito condiviso", "Almacén compartido"),
+                   option_qol_stash ? ui_text("ON (Shared)", "ACTIVÉ (Partagé)", "EIN (Geteilt)", "ATTIVO (Condiviso)", "ACTIVADO (Compartido)")
+                                    : ui_text("OFF (Personal)", "DÉSACTIVÉ (Personnel)", "AUS (Persönlich)", "SPENTO (Personale)", "DESACTIVADO (Personal)"),
+                   0, NULL, 0);
+}
+
 /* Change an entry's value one step down (-1) or up (+1), at once, and remember it. */
 static void item_change(int item, int step)
 {
@@ -1990,6 +2017,11 @@ static void item_change(int item, int step)
     case ITEM_BARS:
         ss_qol_set_bars(!ss_qol_bars());
         which = SET_BARS;
+        break;
+    case ITEM_STASH:
+        option_qol_stash = !option_qol_stash;
+        ss_qol_set_stash(option_qol_stash);
+        which = SET_STASH;
         break;
     case ITEM_HUD:
         option_hud = !option_hud;       /* show_picture tells the core, with the next picture */

@@ -6,6 +6,7 @@ the GBA hardware addresses to be available in the Android/ART process.
 """
 import argparse
 import os
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -66,11 +67,12 @@ def main():
     response = out / 'link.rsp'
     response.write_text('\n'.join('"%s"' % p.as_posix() for p in objects), encoding='utf-8')
     image = out / (args.game + ('_game.macho' if arm else '_game.elf'))
+    ld_lld = str(bindir / 'ld.lld.exe') if (bindir / 'ld.lld.exe').exists() else (shutil.which('ld.lld') or str(bindir / 'ld.lld'))
     if arm:
-        command = [bindir / 'ld.lld.exe', '-flavor', 'darwin', '-arch', 'arm64_32', '-platform_version', 'watchos', '9.0', '9.0',
+        command = [ld_lld, '-flavor', 'darwin', '-arch', 'arm64_32', '-platform_version', 'watchos', '9.0', '9.0',
                    '-e', '_ss_guest_entry', '-pagezero_size', '0x0A000000', '-pie', '-no_fixup_chains', '-map', out / 'image.map']
     else:
-        command = [bindir / 'ld.lld.exe', '-m', 'elf32_x86_64', '-pie', '--no-dynamic-linker', '-T', ROOT / 'runtime/guest/android.ld',
+        command = [ld_lld, '-m', 'elf32_x86_64', '-pie', '--no-dynamic-linker', '-T', ROOT / 'runtime/guest/android.ld',
                    *['--wrap=' + n for n in link.WRAPS], '-z', 'noexecstack', '-z', 'max-page-size=0x4000']
     subprocess.run([str(c) for c in [*command, '-o', image, '@' + str(response)]], check=True)
     print('%s: rebased GBA memory; %d functions still stubbed' % (image.relative_to(ROOT), len(stubs)))

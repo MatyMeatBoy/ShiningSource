@@ -250,6 +250,7 @@ void ss_frame_set_smooth(int on) { if (guest_option) guest_option(SS_OPTION_SMOO
 void ss_frame_set_view(int width) { if (guest_option) guest_option(SS_OPTION_VIEW, width); }
 void ss_frame_set_hud(int on) { if (guest_option) guest_option(SS_OPTION_HUD, on); }
 void ss_skip_set_enabled(int on) { if (guest_option) guest_option(SS_OPTION_SKIP, on); }
+void ss_qol_set_stash(int on) { if (guest_option) guest_option(SS_OPTION_QOL_STASH, on); }
 void ss_remote_sfx_set_enabled(int on)
 {
     if (guest_option) {

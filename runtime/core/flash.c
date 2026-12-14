@@ -24,6 +24,11 @@ void ss_flash_set_path(const char *path)
     save_path = path;
 }
 
+const char *ss_flash_get_path(void)
+{
+    return save_path;
+}
+
 /* Read a whole save file; 1 only if all of it was there. */
 static int read_save(const char *path)
 {

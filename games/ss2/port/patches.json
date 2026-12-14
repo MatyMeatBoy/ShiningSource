@@ -531,6 +531,26 @@
    "why": "Skip scene online: the introduction ends on Start only in a single-player game (gUnk_03002838 is the title menu's choice). While the port's skip is under way (every player voted, runtime/core/scene.c) it ends in any game, through the game's own exit.",
    "find": "#define SKIP_KEYS() if ((keys86860 & 8) && gUnk_03002838 == 0) skip = 1\n#define SKIP_KEYS2() if (sub_0801AAE0() != 0 && (keys86860 & 8) && gUnk_03002838 == 0) skip = 1",
    "replace": "int ss_skip_request(void);\n#define SKIP_KEYS() if (((keys86860 & 8) && gUnk_03002838 == 0) || ss_skip_request()) skip = 1\n#define SKIP_KEYS2() if (sub_0801AAE0() != 0 && (((keys86860 & 8) && gUnk_03002838 == 0) || ss_skip_request())) skip = 1"
+  },
+  {
+   "why": "Port fix: replace pc->c with direct gMgr82->stock[s].count so native x86_64 reads the destination slot count instead of mis-indexing and duplicating money.",
+   "find": "vv = pc->c + gMgr82->held.count;",
+   "replace": "vv = gMgr82->stock[s].count + gMgr82->held.count;"
+  },
+  {
+   "why": "Port fix: write back directly to gMgr82->stock[s].count instead of pc->c.",
+   "find": "pc->c = vv;",
+   "replace": "gMgr82->stock[s].count = vv;"
+  },
+  {
+   "why": "Original game bug fix: when placing money from stash (heldFrom=13) into bag (0) and exceeding 100000, check heldFrom's count, allow matching slot indices across different containers, and write remainder back to heldFrom instead of hardcoding bag (0).",
+   "find": "                if (gInv82->items[gMgr82->heldIdx].count == gMgr82->held.count) {\n                    item = (struct Item82 *)((u8 *)gInv82 + gMgr82->cursor * 16 + 0x150);\n                    if (item->kind == 10) {\n                        u32 vb; /* own money sum (ROM r0; v0 sat in r1 and pushed cursor/cursor*16 to r3/r1). The count loop above uses val. */\n                        vb = gInv82->items[gMgr82->cursor].count + gMgr82->held.count;\n                        if (vb <= 100000) {\n                            if (gMgr82->heldIdx != gMgr82->cursor) {\n                                gInv82->items[gMgr82->cursor].count = vb;\n                                sub_0807BD78(gMgr82->heldFrom, gMgr82->heldIdx);\n                            }\n                            DROP82();\n                            sub_0805865C(0x5F);\n                            break;\n                        }\n                        if (gMgr82->heldIdx != gMgr82->cursor) {\n                            gMgr82->held.count = vb - 100000;\n                            gInv82->items[gMgr82->cursor].count = 100000;\n                            sub_0807BEA0(0, gMgr82->heldIdx, (void *)hd);\n                        }",
+   "replace": "                if ((from == 13 ? gMgr82->stock[gMgr82->heldIdx].count : gInv82->items[gMgr82->heldIdx].count) == gMgr82->held.count) {\n                    item = (struct Item82 *)((u8 *)gInv82 + gMgr82->cursor * 16 + 0x150);\n                    if (item->kind == 10) {\n                        u32 vb;\n                        vb = gInv82->items[gMgr82->cursor].count + gMgr82->held.count;\n                        if (vb <= 100000) {\n                            if (from != 0 || gMgr82->heldIdx != gMgr82->cursor) {\n                                gInv82->items[gMgr82->cursor].count = vb;\n                                sub_0807BD78(gMgr82->heldFrom, gMgr82->heldIdx);\n                            }\n                            DROP82();\n                            sub_0805865C(0x5F);\n                            break;\n                        }\n                        if (from != 0 || gMgr82->heldIdx != gMgr82->cursor) {\n                            gMgr82->held.count = vb - 100000;\n                            gInv82->items[gMgr82->cursor].count = 100000;\n                            sub_0807BEA0(gMgr82->heldFrom, gMgr82->heldIdx, (void *)hd);\n                        }"
+  },
+  {
+   "why": "Original game bug fix: in the split-money bag placement overflow branch, allow matching indices across containers and write remainder back to heldFrom instead of bag (0).",
+   "find": "                if (gMgr82->heldIdx != gMgr82->cursor) {\n                    cur = v0 - 100000; /* excess over the 100000 cap; shares the function-level cur (ROM r5) */\n                    {\n                    switch (from) {\n                    case 0:\n                        gMgr82->held.count = gInv82->items[gMgr82->heldIdx].count - gMgr82->held.count + cur;\n                        break;\n                    case 13:\n                        gMgr82->held.count = gMgr82->stock[gMgr82->heldIdx].count - gMgr82->held.count + cur;\n                        break;\n                    } }\n                    gInv82->items[gMgr82->cursor].count = 100000;\n                    sub_0807BEA0(0, gMgr82->heldIdx, (void *)&gMgr82->held);\n                }",
+   "replace": "                if (from != 0 || gMgr82->heldIdx != gMgr82->cursor) {\n                    cur = v0 - 100000;\n                    switch (from) {\n                    case 0:\n                        gMgr82->held.count = gInv82->items[gMgr82->heldIdx].count - gMgr82->held.count + cur;\n                        break;\n                    case 13:\n                        gMgr82->held.count = gMgr82->stock[gMgr82->heldIdx].count - gMgr82->held.count + cur;\n                        break;\n                    }\n                    gInv82->items[gMgr82->cursor].count = 100000;\n                    sub_0807BEA0(gMgr82->heldFrom, gMgr82->heldIdx, (void *)&gMgr82->held);\n                }"
   }
  ],
  "code_080443EC.c": [
@@ -703,7 +723,7 @@
   {
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): declarations for audio-only policy; gameplay state/ownership checks stay unchanged.",
    "find": "#include \"global.h\"",
-   "replace": "#include \"global.h\"\nextern int ss_remote_sfx_allowed(int);"
+   "replace": "#include \"global.h\"\nextern int ss_remote_sfx_allowed(int);\nextern void ss_qol_stash_load(u8 *stash, u32 size);\nextern void ss_qol_stash_before_flash_save(u8 *flash_stash, u32 size);\nextern void ss_qol_stash_tabs_sync(u16 *tabs);\nextern void ss_qol_stash_tabs_before_flash_save(u16 *flash_tabs);"
   },
   {
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): player projectile sound occurs once at coroutine start, before its flight loop. Retain map/world guards and positive-charge-level guard where present.",
@@ -719,13 +739,23 @@
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): player projectile sound occurs once at coroutine start, before its flight loop. Retain map/world guards and positive-charge-level guard where present.",
    "find": "if (p->state != 13 && !sub_0800CCCC() && !sub_0800CD34())\n        sub_0805865C(0x1D);",
    "replace": "if (ss_remote_sfx_allowed(p->state != 13) && !sub_0800CCCC() && !sub_0800CD34())\n        sub_0805865C(0x1D);"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): before computing the flash checksum, persist shared storage if active and restore personal storage into the flash buffer so each character's own storage is never overwritten.",
+   "find": "    memcpy(p, (void *)gUnk_030034E0, 0xCA4);\n    memcpy(q, gUnk_03004210, 0x51C);\n    p[0xCA4] = Sum_A124(p, 0xCA4);",
+   "replace": "    memcpy(p, (void *)gUnk_030034E0, 0xCA4);\n    memcpy(q, gUnk_03004210, 0x51C);\n    ss_qol_stash_tabs_before_flash_save((u16 *)(p + 0x6A));\n    ss_qol_stash_before_flash_save(p + 0x2E0, 0x4B0);\n    p[0xCA4] = Sum_A124(p, 0xCA4);"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Shared Storage (SS_QOL_STASH / qol_stash) is enabled, load the shared 75-slot town storage into gUnk_030034E0 + 0x2E0 whenever a character slot is loaded or initialized.",
+   "find": "        if (entries[index].b6 != 0) {\n            for (i = 0; i <= 15; i++)\n                gOpt4B4->rows[i].h = 0;\n        }\n    }\n    return 1;",
+   "replace": "        if (entries[index].b6 != 0) {\n            for (i = 0; i <= 15; i++)\n                gOpt4B4->rows[i].h = 0;\n        }\n    }\n    ss_qol_stash_load((u8 *)gUnk_030034E0 + 0x2E0, 0x4B0);\n    ss_qol_stash_tabs_sync((u16 *)((u8 *)gUnk_030034E0 + 0x6A));\n    return 1;"
   }
  ],
  "code_080153A4.c": [
   {
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): declarations for audio-only policy; gameplay state/ownership checks stay unchanged.",
    "find": "#include \"global.h\"",
-   "replace": "#include \"global.h\"\nextern int ss_remote_sfx_allowed(int);"
+   "replace": "#include \"global.h\"\nextern int ss_remote_sfx_allowed(int);\nextern void ss_qol_stash_load(u8 *stash, u32 size);\nextern void ss_qol_stash_before_flash_save(u8 *flash_stash, u32 size);\nextern void ss_qol_stash_tabs_sync(u16 *tabs);\nextern void ss_qol_stash_tabs_before_flash_save(u16 *flash_tabs);"
   },
   {
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): remote-reachable charged-attack timer plays once before its loop. No local attack/collision ownership changes.",
@@ -747,7 +777,7 @@
   {
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): declarations for audio-only policy; gameplay state/ownership checks stay unchanged.",
    "find": "#include \"global.h\"",
-   "replace": "#include \"global.h\"\nextern int ss_remote_sfx_allowed(int);"
+   "replace": "#include \"global.h\"\nextern int ss_remote_sfx_allowed(int);\nextern void ss_qol_stash_load(u8 *stash, u32 size);\nextern void ss_qol_stash_before_flash_save(u8 *flash_stash, u32 size);\nextern void ss_qol_stash_tabs_sync(u16 *tabs);\nextern void ss_qol_stash_tabs_before_flash_save(u16 *flash_tabs);"
   },
   {
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): thrown-item trajectory sound at its one initial call, before flight/bounce simulation.",
