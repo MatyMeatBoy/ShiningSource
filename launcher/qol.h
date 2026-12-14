@@ -25,6 +25,7 @@ static void qol_keys(int *out)
 static void qol_environment()
 {
     SetEnvironmentVariableA("SS_QOL_BARS", setting("qol_bars", "0") == "1" ? "1" : nullptr);
+    SetEnvironmentVariableA("SS_QOL_TOWN_SPAWN", setting("qol_town_spawn", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_KEYS_QOL", setting("keys_qol").empty() ? nullptr : setting("keys_qol").c_str());
 }
 
@@ -88,4 +89,12 @@ static void qol_page(const ImVec4 &gold, const ImVec4 &dim)
         save_settings();
         qol_capture = -1;
     }
+    ImGui::Spacing();
+    bool town_spawn = setting("qol_town_spawn", "0") == "1";
+    if (ImGui::Checkbox(text("Town square spawn", "Aparecer en la plaza"), &town_spawn)) {
+        settings["qol_town_spawn"] = town_spawn ? "1" : "0";
+        save_settings();
+    }
+    ImGui::TextWrapped("%s", text("Spawns in the town square (in front of the castle, same spot as Angel Ring) when loading a save or returning from a dungeon instead of the inn bed.",
+                                  "Aparece en la plaza de la ciudad (frente al castillo, el mismo punto que Angel Ring) al cargar partida o volver de una mazmorra en lugar de la cama."));
 }

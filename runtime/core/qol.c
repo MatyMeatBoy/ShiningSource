@@ -61,3 +61,20 @@ int ss_qol_bar_back(int bar)
 {
     return back[bar & 1];
 }
+
+/* Town square respawn (map 0, area 0) instead of the inn bed (areas 2/4), off unless SS_QOL_TOWN_SPAWN=1. */
+static int town_spawn_enabled = -1;
+
+void ss_qol_set_town_spawn(int on)
+{
+    town_spawn_enabled = on ? 1 : 0;
+}
+
+int ss_qol_town_spawn(void)
+{
+    if (town_spawn_enabled < 0) {
+        const char *text = getenv("SS_QOL_TOWN_SPAWN");
+        town_spawn_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return town_spawn_enabled;
+}

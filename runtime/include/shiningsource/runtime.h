@@ -248,6 +248,8 @@ uint16_t ss_qol_scripted(unsigned long mask);
 int ss_qol_bar_back(int bar);
 void ss_qol_set_bars(int on);
 int ss_qol_bars(void);
+void ss_qol_set_town_spawn(int on);
+int ss_qol_town_spawn(void);
 
 /* Handle window events without showing a frame (used while a frame waits for the network). */
 void ss_plat_pump(void);

@@ -73,6 +73,21 @@
  ],
  "code_08021DC4.c": [
   {
+   "why": "Quality of life (runtime/core/qol.c): when Town square spawn (SS_QOL_TOWN_SPAWN / qol_town_spawn) is enabled, spawn in map 0 area 0 (town square) instead of area 4 (inn bed) on save load.",
+   "find": "        t22_23274(0,4,1);\n        t22_gs->f36=0;\n        sub_0800CCDC();",
+   "replace": "        { extern int ss_qol_town_spawn(void); t22_23274(0, ss_qol_town_spawn() ? 0 : 4, 1); }\n        t22_gs->f36=0;\n        sub_0800CCDC();"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Town square spawn is enabled, spawn in map 0 area 0 (town square) on resume load as well.",
+   "find": "    case 3: {\n        s32 selected;\n        t22_23274(0,4,1);",
+   "replace": "    case 3: {\n        s32 selected;\n        { extern int ss_qol_town_spawn(void); t22_23274(0, ss_qol_town_spawn() ? 0 : 4, 1); }"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Town square spawn is enabled and returning to town from a non-town map on death, redirect inn bed area (4) to the town square (0) while keeping stage-clear throne room (2) and in-town inn doors working.",
+   "find": "    temp_r5 = arg0;\n    temp_r4 = arg1;\n    temp_r2 = (u16) arg2;",
+   "replace": "    temp_r5 = arg0;\n    temp_r4 = arg1;\n    {\n        extern int ss_qol_town_spawn(void);\n        if (temp_r5 == 0 && temp_r4 == 4 && t025SelectState->f0 != 0 && ss_qol_town_spawn()) {\n            extern void sub_0802996C(void);\n            extern s32 sub_080020F4(void);\n            s32 idx = sub_080020F4();\n            temp_r4 = 0;\n            if (gUnk_03003CE0[idx].flags & 0x2000) {\n                sub_0802996C();\n                gUnk_03003CE0[idx].state = 0;\n            }\n        }\n    }\n    temp_r2 = (u16) arg2;"
+  },
+  {
    "why": "The paired encounter exit still has the current level in ARM r0 at EU ROM 08027BA6, including the default case.",
    "find": "            sub_08057BD0();\n            goto skip;",
    "replace": "            sub_08057BD0(gUnk_03003170.curLevel);\n            goto skip;"
@@ -941,6 +956,18 @@
    "why": "The worm segment's setup gets the entry the cartridge passes in r2 (see the declaration).",
    "find": "    setupAD534(actorsAD534[idx], imageAD534);",
    "replace": "    setupAD534(actorsAD534[idx], imageAD534, idx + 1);"
+  }
+ ],
+ "code_08087CC0.c": [
+  {
+   "why": "Quality of life (runtime/core/qol.c): when entering town square (0, 0) via death/angel warp while a boss encounter is active, mirror area 4's boss cleanup (clear IsBossEncounterActive and spawn the boss retry portal) instead of the angel drop.",
+   "find": "            sub_080657C4(idx, 1);\n            sub_0800CEFC();\n            p = &players090[idx];\n            p->state = 0xC;\n            p->w22 = 2;\n            p->w1C = 0;",
+   "replace": "            if (sub_0800CDC0() != 0) {\n                sub_08056F8C();\n                sub_0805A66C();\n                sub_080169C8();\n                sub_0800CDAC();\n                sub_080267DC();\n                if (gUnk_03003170.curLevel == 0xD)\n                    sub_080B6360();\n                sub_0800CEFC();\n                p = &players090[idx];\n                p->state = 0;\n                p->w22 = 0;\n                p->w1C = 0;\n            } else {\n                sub_080657C4(idx, 1);\n                sub_0800CEFC();\n                p = &players090[idx];\n                p->state = 0xC;\n                p->w22 = 2;\n                p->w1C = 0;\n            }"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when entering town square (0, 0) after dying in a dungeon/boss room, stop all active 5-slot enemy/boss tasks (gUnk_03004220[0..4]) since sub_080161A4 does not run on intra-scene warps.",
+   "find": "        sub_08009930(0, 0);",
+   "replace": "        {\n            extern s32 gUnk_030056FC;\n            s32 i;\n            for (i = 0; i <= 4; i++) {\n                u32 tc = (u32)((u8 *)&gUnk_03004220 + i * 0x28);\n                if ((gUnk_030056FC & (1 << i)) || sub_08000470(tc) != 0)\n                    sub_080003A8(tc);\n            }\n            gUnk_030056FC = 0;\n        }\n        sub_08009930(0, 0);"
   }
  ]
 }
