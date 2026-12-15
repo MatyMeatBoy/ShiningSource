@@ -29,6 +29,8 @@ Siempre en **Flat**: un lienzo de 320×240 píxeles del juego a 2× exactos, sin
 
 La imagen va a la pantalla por DRM/KMS con tres búferes: nunca se ve un cuadro a medias. Si el panel refresca cerca de los 59,73 Hz de la GBA, el panel marca el ritmo del juego y el sonido lo sigue; si no, se prueba a llevarlo a 59,73 Hz acortando su borrado y sólo se conserva si se mide bien. El dibujo se reparte en los cuatro núcleos.
 
+En la R36H con pantalla DSI, el juego usa el modo de aproximadamente 59,94 Hz anunciado por el panel cuando conserva el mismo reloj de píxel. Si ese modo no está disponible o el controlador lo rechaza, se queda con el modo activo.
+
 ### Partidas y registros
 
 Las partidas, la configuración y los registros se guardan en `shiningsource/user/`. Cada arranque escribe `last-run.log` (y conserva el anterior como `last-run.1.log`): el modelo, el firmware, la pantalla y su refresco medido y, al salir del juego, los cuadros por segundo, los tiempos de cuadro (media, p95, p99, máximo) y lo que cuesta cada etapa. Si el juego no arranca, ese archivo explica el motivo. Adjúntalo al informar de un problema, junto con el nombre del firmware.
@@ -78,6 +80,8 @@ The handheld's buttons act as a gamepad: the console's **A** is the GBA's **A** 
 Always **Flat**: a canvas of 320×240 game pixels at an exact 2×, unfiltered, fills the 640×480 screen. On the maps the field is shown beyond the GBA's frame on all four sides; the status bar goes up to the top edge and the message window with the portrait down to the bottom edge. Language, title, save, character creation and shops are surrounded by art made for this canvas; other scenes keep their 240×160 framing with black and soft edges around it.
 
 The picture goes to the screen through DRM/KMS with three buffers: a half-drawn frame is never seen. When the panel refreshes near the GBA's 59.73 Hz the panel paces the game and the sound follows it; otherwise bringing it to 59.73 Hz by shortening its blanking is tried, and kept only if it measures right. Drawing is spread over the four cores.
+
+On the R36H with a DSI screen, the game uses the panel's advertised mode near 59.94 Hz when it keeps the same pixel clock. If that mode is unavailable or the driver rejects it, the game keeps the active mode.
 
 ### Saves and logs
 

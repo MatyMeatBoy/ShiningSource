@@ -111,7 +111,8 @@ static void fatal_signal(int sig)
  * while a frame is queued, so it runs at the panel's rate with one frame of slack against a slow frame.
  * The GA36's panel came up at 55.13 Hz; the console's rate is 59.73 Hz. If the panel is not near 59.73 Hz the same
  * mode with its pixel clock scaled to 59.73 Hz is tried (SS_KMS_HZ=N asks for N Hz instead, SS_KMS_HZ=0 keeps
- * the panel's mode) and kept only if the measured rate is then within 58.5..61.5 Hz. SS_KMS=0: /dev/fb0 only. */
+ * the panel's mode) and kept only if the measured rate is then within 58.5..61.5 Hz. On R36H DSI, only use
+ * advertised timings at the panel's original pixel clock. SS_KMS=0: /dev/fb0 only. */
 #if defined(__has_include)
 #if __has_include(<libdrm/drm.h>)
 #include <libdrm/drm.h>
@@ -158,6 +159,51 @@ static int kms_set(const struct drm_mode_modeinfo *mode, int buffer)
     crtc.mode = *mode;
     crtc.mode_valid = 1;
     return ioctl(kms_fd, DRM_IOCTL_MODE_SETCRTC, &crtc) == 0;
+}
+
+static int kms_is_r36h(void)
+{
+    char model[256] = {0};
+    FILE *file = fopen("/proc/device-tree/model", "rb");
+    if (!file)
+        return 0;
+    fread(model, 1, sizeof model - 1, file);
+    fclose(file);
+    return strstr(model, "R36H") != NULL || strstr(model, "r36h") != NULL;
+}
+
+static void kms_unblank_rockchip(void)
+{
+    struct fb_fix_screeninfo fix;
+    int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    if (fd < 0)
+        return;
+    if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) == 0 &&
+        strncmp(fix.id, "rockchipdrmfb", sizeof fix.id) == 0 &&
+        ioctl(fd, FBIOBLANK, FB_BLANK_UNBLANK) != 0)
+        fprintf(stderr, "kms: cannot unblank rockchipdrmfb (%s)\n", strerror(errno));
+    close(fd);
+}
+
+static const struct drm_mode_modeinfo *kms_r36h_mode(const struct drm_mode_modeinfo *modes, uint32_t count,
+                                                     const struct drm_mode_modeinfo *own, double wanted)
+{
+    const struct drm_mode_modeinfo *best = NULL;
+    double best_delta = 3.0;
+    for (uint32_t i = 0; i < count; i++) {
+        const struct drm_mode_modeinfo *mode = &modes[i];
+        if (mode->clock != own->clock || mode->hdisplay != own->hdisplay || mode->vdisplay != own->vdisplay ||
+            (mode->flags & (DRM_MODE_FLAG_INTERLACE | DRM_MODE_FLAG_DBLSCAN)) || mode->vscan > 1 ||
+            !mode->htotal || !mode->vtotal)
+            continue;
+        double rate = 1000.0 * mode->clock / ((double)mode->htotal * mode->vtotal);
+        double delta = rate > wanted ? rate - wanted : wanted - rate;
+        if (rate >= 58.5 && rate <= 61.5 && delta < best_delta) {
+            best = mode;
+            best_delta = delta;
+        }
+    }
+    return best;
 }
 
 /* Flip completions within `ms`: their count, and the time of the last one (the display's own monotonic clock). */
@@ -274,12 +320,15 @@ static int kms_open(void)
 {
     uint32_t connectors[16], crtcs[8], encoders[16];
     struct drm_mode_card_res res;
+    struct drm_mode_modeinfo r36h_mode = {0};
     char path[32];
     double hz, wanted = 59.7275;
     const char *text = getenv("SS_KMS_HZ");
-    int found = 0, fd = -1;
+    int found = 0, fd = -1, r36h_dsi = 0;
     /* SS_KMS_ANY=1 (tests: a virtual GPU without a window says its screen is not connected) takes any screen */
     const int any_screen = getenv("SS_KMS_ANY") && getenv("SS_KMS_ANY")[0] == '1';
+    if (text && *text)
+        wanted = atof(text);
     for (int card = 0; card < 4 && !found; card++) {
         snprintf(path, sizeof path, "/dev/dri/card%d", card);
         if (fd >= 0)
@@ -353,6 +402,12 @@ static int kms_open(void)
                 if (modes[m].type & DRM_MODE_TYPE_PREFERRED) { kms_mode = modes[m]; break; }
             if (kms_saved.mode_valid)
                 kms_mode = kms_saved.mode;
+            r36h_dsi = conn.connector_type == DRM_MODE_CONNECTOR_DSI && kms_is_r36h();
+            if (r36h_dsi && wanted > 1.0) {
+                const struct drm_mode_modeinfo *mode = kms_r36h_mode(modes, conn.count_modes, &kms_mode, wanted);
+                if (mode)
+                    r36h_mode = *mode;
+            }
             found = 1;
         }
     }
@@ -400,8 +455,22 @@ static int kms_open(void)
     }
     if (kms_buf[0].pitch != kms_buf[1].pitch || kms_buf[0].pitch != kms_buf[2].pitch)
         goto refused;
-    if (text && *text)
-        wanted = atof(text);
+    if (r36h_dsi) {
+        kms_unblank_rockchip();
+        if (r36h_mode.clock && kms_set(&r36h_mode, 0)) {
+            kms_shown = 0;
+            kms_measure_flips(4);
+            hz = kms_measure();
+            if (hz >= 58.5 && hz <= 61.5) {
+                kms_mode = r36h_mode;
+                fprintf(stderr, "kms: R36H advertised mode, %.2f Hz (clock %u kHz)\n", hz, kms_mode.clock);
+                goto measured;
+            }
+        }
+        fprintf(stderr, "kms: R36H keeping current timings (clock %u kHz)\n", kms_mode.clock);
+        /* The panel can stay black even while synthetic timings report well-paced flips. */
+        wanted = 0.0;
+    }
     {
         struct drm_mode_modeinfo cached;
         if (wanted > 1.0 && kms_cached(&kms_mode, wanted, &cached) && kms_set(&cached, 0)) {
