@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build ShiningSource for the R36S (Rockchip RK3326, 4 x Cortex-A35, 64-bit Linux firmware) and pack its Ports zip.
 
-  build_r36s.py [--version 0.9.6] [-j N] [--image FILE] [--no-package] [--output ZIP]
+  build_r36s.py [--version 0.9.7] [-j N] [--image FILE] [--no-package] [--output ZIP]
 
 The game is this tree's ARM64 game image (tools/build_android_image.py --abi arm64-v8a: the rebased arm64_32
 Mach-O the Android build ships, here with its runtime at -O3 for the Cortex-A35: IMAGE_FLAGS), built again here
@@ -49,7 +49,7 @@ from launcher_art import SIDE_ART
 ROOT = build.ROOT
 PORT = ROOT / 'platform/r36s'
 STAGE = ROOT / 'build/r36s'
-VERSION = '0.9.6'
+VERSION = '0.9.7'
 GAME = 'shiningsource'
 LAUNCHER = 'ShiningSource.sh'
 GLIBC_LIMIT = (2, 30)
