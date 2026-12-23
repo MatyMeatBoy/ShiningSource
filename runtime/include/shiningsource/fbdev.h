@@ -190,6 +190,7 @@ int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsi
 void ss_fb_present_full(const void *pixels, int pitch, int w, int h);
 double ss_fb_refresh(void);             /* the panel's Hz, measured once; 0: no vsync (SS_FB_VSYNC=0 or none) */
 void ss_fb_vsync(int on);               /* 0: frames no longer wait for the refresh */
+void ss_fb_set_low_latency(int on);      /* KMS: no frame of slack while the work fits (see kms_judge) */
 void ss_fb_close(void);                 /* registered with atexit by ss_fb_open; logs the frame counts */
 void ss_fb_console_restore(void);       /* text mode and cursor again (async-signal-safe, for a crash handler) */
 

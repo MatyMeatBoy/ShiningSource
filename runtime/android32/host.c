@@ -316,6 +316,7 @@ void ss_frame_set_hud(int on) { if (guest_option) guest_option(SS_OPTION_HUD, on
 void ss_skip_set_enabled(int on) { if (guest_option) guest_option(SS_OPTION_SKIP, on); }
 void ss_qol_set_town_spawn(int on) { if (guest_option) guest_option(SS_OPTION_QOL_TOWN_SPAWN, on); }
 void ss_qol_set_stash(int on) { if (guest_option) guest_option(SS_OPTION_QOL_STASH, on); }
+void ss_set_fix_boss_summons(int on) { if (guest_option) guest_option(SS_OPTION_BOSS_SUMMONS, on); }
 void ss_remote_sfx_set_enabled(int on)
 {
     if (guest_option) {

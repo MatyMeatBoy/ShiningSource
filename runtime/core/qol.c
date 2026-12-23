@@ -93,16 +93,22 @@ int ss_qol_town_spawn(void)
 
 /* A fault of the cartridge, corrected only on request: leaving a map ends the five enemy tasks by the bits of a mask,
  * and the destructor of some bosses clears that whole mask when the first task ends, so the enemies they summoned are
- * left running. With this on, a task that is still scheduled is ended too. On with SS_FIX_BOSS_SUMMONS=1, and with the
+ * left running. With this on, a task that is still scheduled is ended too. On with SS_FIX_BOSS_SUMMONS=1 or from the options menu, and with the
  * town square respawn, whose own clean-up (code_08087CC0.c) relies on no enemy being left. */
+static int boss_summons = -1;
+
+void ss_set_fix_boss_summons(int on)
+{
+    boss_summons = on ? 1 : 0;
+}
+
 int ss_fix_boss_summons(void)
 {
-    static int asked = -1;
-    if (asked < 0) {
+    if (boss_summons < 0) {
         const char *text = getenv("SS_FIX_BOSS_SUMMONS");
-        asked = text && text[0] == '1';
+        boss_summons = text && text[0] == '1';
     }
-    return asked || ss_qol_town_spawn();
+    return boss_summons || ss_qol_town_spawn();
 }
 
 /* Shared storage (stash) across all character slots, off unless SS_QOL_STASH=1 or enabled in Options.

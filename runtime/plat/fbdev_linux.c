@@ -1008,6 +1008,19 @@ void ss_fb_vsync(int on)
     fb_vsync = on && fb_period_ns;
 }
 
+void ss_fb_set_low_latency(int on)
+{
+#ifdef SS_KMS_BUILD
+    pthread_mutex_lock(&kms_lock);
+    kms_low = on;
+    kms_calm = 0;
+    kms_work_us = 0;
+    pthread_mutex_unlock(&kms_lock);
+#else
+    (void)on;
+#endif
+}
+
 /* The page to draw in: the hidden one when flipping. With one page, a wait for the refresh first; a frame that comes
  * more than a millisecond after the refresh it was meant for does not wait for the next one (that would show it a
  * whole refresh late and halve the rate): it is written at once, maybe parted near the top. */

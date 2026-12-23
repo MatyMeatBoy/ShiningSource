@@ -37,7 +37,7 @@ Las partidas, la configuración y los registros se guardan en `shiningsource/use
 
 ### Variables
 
-`SS_CANVAS` (`320x240` por defecto; `240x160` muestra sólo la imagen de la GBA a 480×320 en el centro), `SS_FBDEV` (vacía: SDL3 con su controlador KMSDRM en lugar de la salida propia), `SS_KMS_HZ=0` (no tocar el modo del panel), `SS_THREADS` (hilos para el dibujo; 1 = uno solo), `SS_PAD` (botones SDL en el orden A B Select Start Derecha Izquierda Arriba Abajo R L), `SS_EVDEV_MAP`, `SDL_AUDIO_DRIVER`. `R36S-release.json` lista la versión, el commit y el SHA-256 de cada archivo.
+`SS_CANVAS` (`320x240` por defecto; `240x160` muestra sólo la imagen de la GBA a 480×320 en el centro), `SS_FBDEV` (vacía: SDL3 con su controlador KMSDRM en lugar de la salida propia), `SS_KMS_HZ=0` (no tocar el modo del panel), `SS_THREADS` (hilos para el dibujo; 1 = uno solo), `SS_LOW_LATENCY=1` (experimental, también en las opciones: menos retraso del mando mientras la consola vaya sobrada), `SS_PAD_ICONS` (dibuja los botones de PlayStation en las opciones: `1` por su posición según SDL, `2` si el mapeo los nombra por la letra impresa, con la A a la derecha y la B abajo; `0` nunca), `SS_PAD` (botones SDL en el orden A B Select Start Derecha Izquierda Arriba Abajo R L), `SS_EVDEV_MAP`, `SDL_AUDIO_DRIVER`. `R36S-release.json` lista la versión, el commit y el SHA-256 de cada archivo.
 
 ### Logros (RetroAchievements)
 
@@ -54,7 +54,7 @@ la consola. Solo softcore. Una partida en Modo Rebelde (trucos) no envía nada. 
 
 ### Estado
 
-Probada en emulación de una R36S (QEMU, cuatro Cortex-A35, raíz de dArkOS y glibc 2.31 de Ubuntu 20.04, pantalla virtio-gpu por DRM): mismo juego cuadro a cuadro e idénticas imágenes que en PC. Aún no se ha probado en una consola física: el vídeo en su panel, el sonido, los controles y la velocidad real están por confirmar.
+Probada en emulación de una R36S (QEMU, cuatro Cortex-A35, raíz de dArkOS y glibc 2.31 de Ubuntu 20.04, pantalla virtio-gpu por DRM): mismo juego cuadro a cuadro e idénticas imágenes que en PC. Una versión anterior (diciembre de 2026) funcionó en una consola física R36H: imagen en su panel, mando y logros. Esta versión aún no se ha probado en una consola.
 
 ## English
 
@@ -89,7 +89,7 @@ Saves, settings and logs are written to `shiningsource/user/`. Each start writes
 
 ### Variables
 
-`SS_CANVAS` (`320x240` by default; `240x160` shows only the GBA picture at 480×320 in the middle), `SS_FBDEV` (empty: SDL3 with its KMSDRM driver instead of the program's own output), `SS_KMS_HZ=0` (leave the panel's mode alone), `SS_THREADS` (threads for drawing; 1 = one alone), `SS_PAD` (SDL buttons in the order A B Select Start Right Left Up Down R L), `SS_EVDEV_MAP`, `SDL_AUDIO_DRIVER`. `R36S-release.json` lists the version, the commit and the SHA-256 of every file.
+`SS_CANVAS` (`320x240` by default; `240x160` shows only the GBA picture at 480×320 in the middle), `SS_FBDEV` (empty: SDL3 with its KMSDRM driver instead of the program's own output), `SS_KMS_HZ=0` (leave the panel's mode alone), `SS_THREADS` (threads for drawing; 1 = one alone), `SS_LOW_LATENCY=1` (experimental, also in the options: less input delay while the handheld has time to spare), `SS_PAD_ICONS` (draws PlayStation's buttons in the options: `1` by their position as SDL gives it, `2` when the mapping names them by the printed letter, A at the right and B at the bottom; `0` never), `SS_PAD` (SDL buttons in the order A B Select Start Right Left Up Down R L), `SS_EVDEV_MAP`, `SDL_AUDIO_DRIVER`. `R36S-release.json` lists the version, the commit and the SHA-256 of every file.
 
 ### Achievements (RetroAchievements)
 
@@ -105,4 +105,4 @@ unlock on the console.
 
 ### Status
 
-Tested in an emulated R36S (QEMU, four Cortex-A35, a dArkOS root and Ubuntu 20.04's glibc 2.31, a virtio-gpu screen through DRM): the same game frame by frame and identical pictures as on PC. Not yet tried on a physical handheld: video on its panel, sound, controls and real speed are still to be confirmed.
+Tested in an emulated R36S (QEMU, four Cortex-A35, a dArkOS root and Ubuntu 20.04's glibc 2.31, a virtio-gpu screen through DRM): the same game frame by frame and identical pictures as on PC. An earlier build (December 2026) worked on a physical R36H: picture on its panel, controls and achievements. This version has not been tried on a handheld yet.

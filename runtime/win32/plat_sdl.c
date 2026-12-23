@@ -65,12 +65,12 @@ static int display_paced;
  * launcher's settings file in the working folder ("key=value" lines). At start the variable decides when it is
  * set, else the file, else the default; the menu writes what it changes back to the file (see "options menu"). */
 enum { SET_MODE, SET_BORDER, SET_STYLE, SET_SIDES, SET_WINDOW_MODE, SET_VSYNC, SET_VOLUME, SET_SMOOTH, SET_SKIP,
-       SET_BARS, SET_TOWN_SPAWN, SET_STASH, SET_SHADER, SET_GBA_COLOR, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_COUNT };
+       SET_BARS, SET_TOWN_SPAWN, SET_STASH, SET_SHADER, SET_GBA_COLOR, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_BOSS_SUMMONS, SET_LOW_LATENCY, SET_COUNT };
 static const char *const setting_keys[SET_COUNT] = { "mode", "border", "border_style", "sides", "window_mode", "vsync", "volume", "smooth", "skip", "qol_bars",
-                                                     "qol_town_spawn", "qol_stash", "shader", "gba_color", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro" };
+                                                     "qol_town_spawn", "qol_stash", "shader", "gba_color", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro", "fix_boss_summons", "low_latency" };
 static const char *const setting_variables[SET_COUNT] = { "SS_MODE", "SS_BORDER", "SS_BORDER_STYLE", "SS_SIDES", "SS_WINDOW_MODE", "SS_VSYNC",
                                                           "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_QOL_TOWN_SPAWN", "SS_QOL_STASH", "SS_SHADER", "SS_GBA_COLOR", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
-                                                          "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO" };
+                                                          "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO", "SS_FIX_BOSS_SUMMONS", "SS_LOW_LATENCY" };
 static char setting_file[SET_COUNT][64];        /* includes the ten comma-separated controller bindings */
 static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_qol_town_spawn, option_qol_stash, option_shader, option_gba_color, vsync_refused;
 static enum ss_window_mode option_window_mode = SS_WINDOW_WINDOWED;
@@ -80,6 +80,10 @@ static enum ss_window_mode last_fullscreen_mode = SS_WINDOW_BORDERLESS;
 static int option_hud;                          /* SS_HUD_SCALE: the status display larger than the field, see "status display" */
 static int option_remote_sfx = 1;
 static int option_wide_pro = 1;
+static int option_boss_summons;                 /* see ss_fix_boss_summons in core/qol.c */
+#ifdef SS_FB_HOST
+static int option_low_latency;                  /* see kms_judge in plat/fbdev_linux.c */
+#endif
 static int view_forced;                         /* SS_VIEW: the enhanced picture's width, 0 to follow the window */
 
 static void read_setting_file(void)
@@ -567,6 +571,14 @@ int ss_plat_video_init(const char *title)
         ss_remote_sfx_set_enabled(option_remote_sfx);
         text = setting_text(SET_WIDE_PRO);
         option_wide_pro = !(text && text[0] == '0');
+        text = setting_text(SET_BOSS_SUMMONS);
+        option_boss_summons = text && text[0] == '1';
+        ss_set_fix_boss_summons(option_boss_summons);
+#ifdef SS_FB_HOST
+        text = setting_text(SET_LOW_LATENCY);
+        option_low_latency = text && text[0] == '1';
+        ss_fb_set_low_latency(option_low_latency);
+#endif
         text = setting_text(SET_SHADER);
         option_shader = text ? atoi(text) : 0;
         if (option_shader < 0 || option_shader >= SHADER_COUNT)
@@ -1387,6 +1399,108 @@ static int text_height(void)
     return text_game() ? 16 : 7;
 }
 
+/* ---- drawn buttons ----
+ * PlayStation's buttons as characters of a line (Unicode's private range), drawn, not taken from a font: the four
+ * round ones, the shoulders, Select and Start. The menu's lines use them for a controller that has them, and where
+ * SS_PAD_ICONS asks (see pad_name). */
+enum { ICON_CROSS = 0xE000, ICON_CIRCLE, ICON_SQUARE, ICON_TRIANGLE, ICON_L1, ICON_R1, ICON_L2, ICON_R2, ICON_SELECT, ICON_START, ICON_END };
+#define ICON_TEXT(last) "\xEE\x80" last            /* U+E000 + last, in UTF-8 */
+static const char *const icon_text[ICON_END - ICON_CROSS] = {
+    ICON_TEXT("\x80"), ICON_TEXT("\x81"), ICON_TEXT("\x82"), ICON_TEXT("\x83"), ICON_TEXT("\x84"),
+    ICON_TEXT("\x85"), ICON_TEXT("\x86"), ICON_TEXT("\x87"), ICON_TEXT("\x88"), ICON_TEXT("\x89")
+};
+static const char *const icon_words[ICON_END - ICON_CROSS] = { NULL, NULL, NULL, NULL, "L1", "R1", "L2", "R2", "SELECT", "START" };
+
+static bool is_icon(unsigned c)
+{
+    return c >= ICON_CROSS && c < ICON_END;
+}
+
+static int icon_width(unsigned c)
+{
+    const char *word = icon_words[c - ICON_CROSS];
+    return word ? (int)SDL_strlen(word) * 6 + 6 : 14;
+}
+
+/* What covers a point of a round button, (u, v) from its centre: 0 nothing, 1 the rim, 2 the face, 3 the symbol. */
+static int icon_point(unsigned c, float u, float v)
+{
+    float radius = SDL_sqrtf(u * u + v * v), across = SDL_fabsf(u), down = SDL_fabsf(v), edge;
+    if (radius > 6.5f)
+        return 0;
+    if (radius > 5.6f)
+        return 1;
+    switch (c) {
+    case ICON_CROSS:
+        return across < 3.2f && SDL_fabsf(across - down) < 0.8f ? 3 : 2;
+    case ICON_CIRCLE:
+        return radius > 2.4f && radius < 3.6f ? 3 : 2;
+    case ICON_SQUARE:
+        edge = across > down ? across : down;
+        return edge > 2.0f && edge < 3.1f ? 3 : 2;
+    default:                            /* the triangle: its base at 2.2 below, its point at 3.6 above */
+        edge = 0.87f * across - 0.5f * (v + 3.6f);
+        if (v - 2.2f > edge)
+            edge = v - 2.2f;
+        return edge > -1.0f && edge < 0.1f ? 3 : 2;
+    }
+}
+
+/* A button with its left edge at x, in the middle of a line of text whose top is y. */
+static void draw_icon(unsigned c, int x, int y, int alpha)
+{
+    static const uint8_t symbols[4][3] = { { 122, 170, 255 }, { 255, 98, 98 }, { 255, 142, 206 }, { 96, 224, 150 } };
+    const char *word = icon_words[c - ICON_CROSS];
+    float middle = (float)y + (float)text_height() / 2, at;
+    int wide = icon_width(c) - 1, row, column, letter;
+
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+    if (!word) {
+        for (row = -13; row < 13; row++) {              /* half units: whole pixels at twice the size */
+            int start = -13, now, kind = icon_point(c, -6.25f, (float)row / 2 + 0.25f);
+            for (column = -12; column <= 13; column++) {
+                now = column == 13 ? -1 : icon_point(c, (float)column / 2 + 0.25f, (float)row / 2 + 0.25f);
+                if (now == kind)
+                    continue;
+                if (kind > 0) {
+                    const uint8_t *symbol = symbols[c - ICON_CROSS];
+                    SDL_FRect box = { (float)x + 6.5f + (float)start / 2, middle + (float)row / 2, (float)(column - start) / 2, 0.5f };
+                    if (kind == 1) SDL_SetRenderDrawColor(renderer, 176, 184, 196, (Uint8)alpha);
+                    else if (kind == 2) SDL_SetRenderDrawColor(renderer, 26, 28, 38, (Uint8)alpha);
+                    else SDL_SetRenderDrawColor(renderer, symbol[0], symbol[1], symbol[2], (Uint8)alpha);
+                    SDL_RenderFillRect(renderer, &box);
+                }
+                start = column;
+                kind = now;
+            }
+        }
+        return;
+    }
+    for (row = 0; row < 22; row++) {    /* a bar with round ends; the shoulders are round at the top only */
+        int from_edge = row < 11 ? row : c <= ICON_R2 ? 11 : 21 - row, cut = from_edge < 4 ? 4 - from_edge : 0;
+        bool rim = row < 2 || row >= 20;
+        SDL_FRect box = { (float)x + (float)cut / 2, middle - 5.5f + (float)row / 2, (float)(wide - cut), 0.5f };
+        SDL_SetRenderDrawColor(renderer, 176, 184, 196, (Uint8)alpha);
+        SDL_RenderFillRect(renderer, &box);
+        if (rim)
+            continue;
+        box.x += 1;
+        box.w -= 2;
+        SDL_SetRenderDrawColor(renderer, 26, 28, 38, (Uint8)alpha);
+        SDL_RenderFillRect(renderer, &box);
+    }
+    SDL_SetRenderDrawColor(renderer, 236, 240, 246, (Uint8)alpha);
+    for (letter = 0, at = (float)x + 3; word[letter]; letter++, at += 6) {
+        const uint8_t *rows = glyph(word[letter]);
+        for (row = 0; row < 7; row++)
+            for (column = 0; column < 5; column++)
+                if (rows[row] & (0x10 >> column)) {
+                    SDL_FRect box = { at + (float)column, middle - 3.5f + (float)row, 1, 1 };
+                    SDL_RenderFillRect(renderer, &box);
+                }
+    }
+}
+
 /* Width of the first `bytes` bytes of a line (the whole line when negative), in the units it is drawn in. */
 static int text_width(const char *text, int bytes)
 {
@@ -1394,7 +1508,12 @@ static int text_width(const char *text, int bytes)
     const char *end = bytes < 0 ? text + SDL_strlen(text) : text + bytes;
     while (text < end && *text) {
         unsigned c = text_next(text, &used);
-        int cell = game ? font_cell(c) : 0;
+        int cell = game && !is_icon(c) ? font_cell(c) : 0;
+        if (is_icon(c)) {
+            width += icon_width(c);
+            text += used;
+            continue;
+        }
         width += !game ? 6 : cell < 0 || !font_wide[cell] ? FONT_SPACE : font_wide[cell] - 1;
         text += used;
     }
@@ -1430,6 +1549,13 @@ static void draw_text(const char *text, int bytes, int x, int y, int r, int g, i
     while (text < end && *text) {
         unsigned c = text_next(text, &used);
         text += used;
+        if (is_icon(c)) {
+            draw_icon(c, x, y, alpha);
+            x += icon_width(c);
+            if (!game)                  /* the buttons' colours were the last ones */
+                SDL_SetRenderDrawColor(renderer, (Uint8)r, (Uint8)g, (Uint8)b, (Uint8)alpha);
+            continue;
+        }
         if (game) {
             int cell = font_cell(c);
             if (cell < 0 || !font_wide[cell]) {
@@ -1752,7 +1878,7 @@ static uint16_t touch_buttons(int width, int height)
  * reset (the textures are made again, as when the graphics device was reset). With it set, what the menu does is
  * written to stderr. */
 enum { ITEM_RESUME, ITEM_MODE, ITEM_BORDER, ITEM_STYLE, ITEM_SIDES, ITEM_WINDOW_MODE, ITEM_VSYNC, ITEM_VOLUME, ITEM_SMOOTH, ITEM_SKIP,
-       ITEM_BARS, ITEM_TOWN_SPAWN, ITEM_STASH, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
+       ITEM_BARS, ITEM_TOWN_SPAWN, ITEM_STASH, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_BOSS_SUMMONS, ITEM_LOW_LATENCY, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
 enum { INFO_LINES = 8, INFO_BYTES = 96 };
 static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
@@ -1797,6 +1923,11 @@ static int menu_items(int *items)
     items[n++] = ITEM_GBA_COLOR;        /* authentic GBA color correction */
     if (!classic)
         items[n++] = ITEM_WIDE_PRO;
+    items[n++] = ITEM_BOSS_SUMMONS;     /* a fault of the cartridge, corrected on request */
+#ifdef SS_FB_HOST
+    if (fb_on)
+        items[n++] = ITEM_LOW_LATENCY;  /* experimental: no frame of slack when the console keeps up */
+#endif
     items[n++] = ITEM_LANGUAGE;
     items[n++] = ITEM_QUIT;
     return n;
@@ -1823,6 +1954,8 @@ static const char *item_label(int item)
         { "Experimental: larger status", "Expérimental : état agrandi", "Experimentell: größere Anzeige", "Sperimentale: stato ingrandito", "Experimental: indicadores grandes" },
         { "Restored Multiplayer Audio", "Audio multijoueur restauré", "Mehrspieler-Audio wiederhergestellt", "Audio multigiocatore ripristinato", "Audio Multijugador Restaurado" },
         { "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro" },
+        { "Clear leftover boss summons", "Retirer les invocations du boss", "Boss-Beschwörungen entfernen", "Rimuovi evocazioni del boss", "Quitar invocados del jefe" },
+        { "Experimental: less input delay", "Expérimental : moins de latence", "Experimentell: weniger Verzögerung", "Sperimentale: meno ritardo", "Experimental: menos retraso" },
         { "Game language", "Langue du jeu", "Spielsprache", "Lingua del gioco", "Idioma del juego" },
         { "Quit game", "Quitter le jeu", "Spiel beenden", "Esci dal gioco", "Salir del juego" },
     };
@@ -1879,6 +2012,10 @@ static const char *item_value(int item, char *buffer, size_t capacity)
     case ITEM_HUD: return option_hud ? on : off;
     case ITEM_REMOTE_SFX: return option_remote_sfx ? on : off;
     case ITEM_WIDE_PRO: return option_wide_pro ? on : off;
+    case ITEM_BOSS_SUMMONS: return option_boss_summons ? on : off;
+#ifdef SS_FB_HOST
+    case ITEM_LOW_LATENCY: return option_low_latency ? on : off;
+#endif
     case ITEM_LANGUAGE:
         return menu_language == SS_LANG_UNCHOSEN
             ? ui_text("(to be chosen)", "(à choisir)", "(auswählen)", "(da scegliere)", "(por escoger)")
@@ -1893,7 +2030,12 @@ static void setting_value(int which, char *out, size_t capacity)
     int number = which == SET_BORDER ? border : which == SET_STYLE ? border_style : which == SET_SIDES ? sides_field
                  : which == SET_VSYNC ? option_vsync : which == SET_VOLUME ? option_volume
                  : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_TOWN_SPAWN ? option_qol_town_spawn : which == SET_STASH ? option_qol_stash : which == SET_SHADER ? option_shader : which == SET_GBA_COLOR ? option_gba_color : which == SET_HUD ? option_hud
-                 : which == SET_REMOTE_SFX ? option_remote_sfx : which == SET_WIDE_PRO ? option_wide_pro : option_skip;
+                 : which == SET_REMOTE_SFX ? option_remote_sfx : which == SET_WIDE_PRO ? option_wide_pro
+                 : which == SET_BOSS_SUMMONS ? option_boss_summons : option_skip;
+#ifdef SS_FB_HOST
+    if (which == SET_LOW_LATENCY)
+        number = option_low_latency;
+#endif
     if (which == SET_MODE)
         SDL_snprintf(out, capacity, "%s", classic ? "classic" : "enhanced");
     else if (which == SET_WINDOW_MODE)
@@ -2047,6 +2189,18 @@ static void item_change(int item, int step)
         ss_remote_sfx_set_enabled(option_remote_sfx);
         which = SET_REMOTE_SFX;
         break;
+    case ITEM_BOSS_SUMMONS:
+        option_boss_summons = !option_boss_summons;
+        ss_set_fix_boss_summons(option_boss_summons);
+        which = SET_BOSS_SUMMONS;
+        break;
+#ifdef SS_FB_HOST
+    case ITEM_LOW_LATENCY:
+        option_low_latency = !option_low_latency;
+        ss_fb_set_low_latency(option_low_latency);
+        which = SET_LOW_LATENCY;
+        break;
+#endif
     case ITEM_SMOOTH:
         option_smooth = !option_smooth;
         ss_frame_set_smooth(option_smooth);
@@ -2277,11 +2431,45 @@ static uint16_t menu_chord(uint16_t pad)
 }
 #endif
 
+/* Whether the menu draws PlayStation's buttons: 0 no, 1 by where SDL says the button is, 2 by its letter, for handhelds
+ * whose controller mapping names the buttons by the letters printed on them, laid out as Nintendo's (A at the right, B
+ * at the bottom). SS_PAD_ICONS says it; without it, a controller whose own buttons have the symbols gets them. */
+static int pad_icons(void)
+{
+    static int asked = -1;
+    if (asked < 0) {
+        const char *text = getenv("SS_PAD_ICONS");
+        asked = text && *text ? atoi(text) : 3;
+    }
+    if (asked != 3)
+        return asked;
+    return gamepad && SDL_GetGamepadButtonLabel(gamepad, SDL_GAMEPAD_BUTTON_SOUTH) == SDL_GAMEPAD_BUTTON_LABEL_CROSS;
+}
+
+static const char *pad_icon(SDL_GamepadButton button)
+{
+    int icon, letters = pad_icons() == 2;
+    switch (button) {
+    case SDL_GAMEPAD_BUTTON_SOUTH: icon = letters ? ICON_CIRCLE : ICON_CROSS; break;
+    case SDL_GAMEPAD_BUTTON_EAST: icon = letters ? ICON_CROSS : ICON_CIRCLE; break;
+    case SDL_GAMEPAD_BUTTON_WEST: icon = letters ? ICON_TRIANGLE : ICON_SQUARE; break;
+    case SDL_GAMEPAD_BUTTON_NORTH: icon = letters ? ICON_SQUARE : ICON_TRIANGLE; break;
+    case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: icon = ICON_L1; break;
+    case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: icon = ICON_R1; break;
+    case SDL_GAMEPAD_BUTTON_BACK: icon = ICON_SELECT; break;
+    case SDL_GAMEPAD_BUTTON_START: icon = ICON_START; break;
+    default: return NULL;
+    }
+    return icon_text[icon - ICON_CROSS];
+}
+
 /* What a controller's button is called in the menu's line about the controls. */
 static const char *pad_name(SDL_GamepadButton button)
 {
     static const char *const face[] = { NULL, "A", "B", "X", "Y" };
     int label = gamepad ? (int)SDL_GetGamepadButtonLabel(gamepad, button) : 0;
+    if (pad_icons() && pad_icon(button))
+        return pad_icon(button);
     if (label >= 1 && label <= 4)
         return face[label];
     if (label == 5) return ui_text("Cross", "Croix", "Kreuz", "Croce", "Cruz");
@@ -2336,11 +2524,20 @@ static int menu_info(char lines[INFO_LINES][INFO_BYTES])
         SDL_snprintf(lines[n++], INFO_BYTES, "Start=%s Select=%s", key_name(keys[3]), key_name(keys[2]));
     }
 #endif
-    if (gamepad) {
+    if (gamepad || pad_icons()) {       /* (or a handheld whose buttons are read without SDL's mapping) */
         SDL_snprintf(lines[n++], INFO_BYTES, "%s: A=%s B=%s L=%s R=%s",
                      ui_text("Pad", "Manette", "Controller", "Pad", "Mando"),
                      pad_name(pad_buttons[0]), pad_name(pad_buttons[1]), pad_name(pad_buttons[9]), pad_name(pad_buttons[8]));
         SDL_snprintf(lines[n++], INFO_BYTES, "Start=%s Select=%s", pad_name(pad_buttons[3]), pad_name(pad_buttons[2]));
+#ifdef SS_FB_HOST
+        if (pad_icons())                /* the same line with the buttons drawn */
+            SDL_snprintf(lines[n++], INFO_BYTES,
+                         ui_text("Hold %s 2 s: menu. %s: choose. %s: back", "%s 2 s : menu. %s : choisir. %s : retour",
+                                      "%s 2 s halten: Menü. %s: wählen. %s: zurück", "Tieni %s 2 s: menu. %s: scegli. %s: indietro",
+                                      "Mantén %s 2 s: menú. %s: elegir. %s: volver"),
+                         pad_name(pad_buttons[2]), pad_name(pad_buttons[0]), pad_name(pad_buttons[1]));
+        else
+#endif
         SDL_snprintf(lines[n++], INFO_BYTES, "%s",
 #ifdef SS_FB_HOST
                      ui_text("Hold Select 2 s: menu. A: choose. B: back", "Select 2 s : menu. A : choisir. B : retour",
