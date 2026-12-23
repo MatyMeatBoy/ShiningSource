@@ -86,8 +86,11 @@ int ss_field_view(struct ss_view *view, int width, int height)
             x += dx;
             y += dy;
         }
-        if (!shows_its_map(bg, (const uint16_t *)(uintptr_t)data, map_w, map_h, x, y, 0))
+        if (!shows_its_map(bg, (const uint16_t *)(uintptr_t)data, map_w, map_h, x, y, 0)) {
+            if (!relative)
+                continue;               /* non-camera-relative effect layer (e.g. boss scanline/scroll): keep console ring for this layer without dropping wide view */
             return 0;                   /* a menu took the layer over: the whole scene keeps the console's picture */
+        }
         view->bg[bg].map = (const uint16_t *)(uintptr_t)data;
         view->bg[bg].width = map_w;
         view->bg[bg].height = map_h;
