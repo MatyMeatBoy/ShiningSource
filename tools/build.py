@@ -156,7 +156,7 @@ def prepare(game, prefix=True, abi_flags=None, variant=None, prefix_after=False,
             if protos:
                 for n, p in found:
                     if p:       # a declaration without parameters cannot stand next to the real prototype
-                        text = re.sub(r'^[ \t]*(?:extern\s+)?[\w \t\*]+\b%s\s*\(\s*\)\s*;[ \t]*\n' % re.escape(n), "", text, flags=re.M)
+                        text = re.sub(r'^[ \t]*(?:extern\s+)?(?:(?:const|unsigned|signed|struct|union)\s+)*[A-Za-z_][\w \t\*]*[ \t\*]%s\s*\(\s*\)\s*;[ \t]*\n' % re.escape(n), "", text, flags=re.M)
                         # nor can a block-scope redeclaration with other parameter types
                         text = re.sub(r'^[ \t]+(?:extern\s+)?[A-Za-z_][\w \t\*]*[ \t\*]%s\s*\((?:[^;{}()]|\([^()]*\))*\)\s*;[ \t]*\n'
                                       % re.escape(n), "", text, flags=re.M)
