@@ -3774,7 +3774,7 @@ uint16_t ss_plat_present(const uint32_t *pixels, int packed)
             handle_event(&event);
         pictures++;
         test_keys();
-        held = read_buttons();
+        held = 0;
         if (classic < 0)
             read_mode();
         menu_online = menu_open && ss_net_active();
@@ -3902,6 +3902,12 @@ uint16_t ss_plat_present(const uint32_t *pixels, int packed)
                 stat_interval_us[stat_count++ % STAT_SLOTS] = (uint32_t)((shown - stat_last_ns) / 1000);
             stat_last_ns = shown;
         }
+        /* The buttons are read here, after the wait, so that the game works with what is held now: read before the
+         * picture was shown they were up to a whole frame old. Once per picture: a held Select counts pictures. */
+        while (SDL_PollEvent(&event))
+            handle_event(&event);
+        held |= read_buttons();
+        menu_online = menu_open && ss_net_active();
         waiting = menu_open && !menu_online;
         if (waiting && ss_plat_idle)
             ss_plat_idle();

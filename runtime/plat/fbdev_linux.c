@@ -137,6 +137,20 @@ static pthread_cond_t kms_cond = PTHREAD_COND_INITIALIZER;
 static pthread_t kms_thread;
 static unsigned long kms_replaced;              /* frames replaced in the queue before the panel showed them */
 
+/* How old the buttons are when their frame is seen. The platform reads them when the present call returns, so that
+ * moment belongs to the next frame; the flip's completion says when the panel took it.
+ * Paced by the panel the call returns while its frame still waits for the refresh: one frame of slack, and the
+ * buttons of the next one are two refreshes old when seen. SS_LOW_LATENCY=1: while the game's work fits well inside a
+ * refresh the call returns only when its frame is on the panel, one refresh less; when the work of the last seconds
+ * comes near a refresh the slack is taken back, before frames are missed. */
+enum { KMS_AGES = 100, KMS_CALM = 240, KMS_MARGIN_US = 4500, KMS_MARGIN_BACK_US = 3000 };
+static uint64_t kms_returned_ns, kms_from[KMS_BUFFERS], kms_seen_ns;
+static unsigned long kms_age[KMS_AGES], kms_repeats, kms_tight_frames, kms_switches;
+static unsigned kms_work_us, kms_calm;          /* the longest work of this stretch of frames, and its length */
+static int kms_low, kms_tight;
+static uint64_t clock_ns(void);
+static int kms_until_shown(void);
+
 static int kms_flip(int buffer)
 {
     struct drm_mode_crtc_page_flip flip;
@@ -301,6 +315,14 @@ static void *kms_loop(void *unused)
             continue;
         pthread_mutex_lock(&kms_lock);
         if (kms_pending >= 0) {
+            uint64_t from = kms_from[kms_pending];
+            if (from && when > from) {
+                uint64_t ms = (when - from) / 1000000u;
+                kms_age[ms < KMS_AGES ? ms : KMS_AGES - 1]++;
+            }
+            if (kms_seen_ns && fb_period_ns && when > kms_seen_ns)
+                kms_repeats += (unsigned long)((when - kms_seen_ns + fb_period_ns / 2) / fb_period_ns) - 1u;
+            kms_seen_ns = when;
             kms_shown = kms_pending;
             kms_pending = -1;
         }
@@ -561,6 +583,7 @@ measured:
         goto refused;
     fb_period_ns = (uint64_t)(1e9 / hz);
     fb_refresh_hz = hz;
+    kms_low = getenv("SS_LOW_LATENCY") && getenv("SS_LOW_LATENCY")[0] == '1';
     kms_thread_on = 1;
     if (pthread_create(&kms_thread, NULL, kms_loop, NULL) != 0) {
         kms_thread_on = 0;
@@ -613,9 +636,63 @@ static int kms_begin(void)
     return page;
 }
 
+/* (locked) Wait until no frame waits for its refresh. 0 when the display does not answer. */
+static int kms_until_shown(void)
+{
+    while (kms_pending >= 0 && kms_thread_on) {
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 100000000;
+        if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
+        if (pthread_cond_timedwait(&kms_cond, &kms_lock, &until) != 0)
+            return 0;
+    }
+    return 1;
+}
+
+/* (locked) Is there room to give up the frame of slack? Taken back at once, given up after a calm stretch. */
+static void kms_judge(uint64_t now)
+{
+    unsigned period = (unsigned)(fb_period_ns / 1000u), work;
+    if (!kms_low || !fb_vsync || !kms_returned_ns) {
+        kms_tight = 0;
+        return;
+    }
+    work = (unsigned)((now - kms_returned_ns) / 1000u);
+    if (work > kms_work_us)
+        kms_work_us = work;
+    if (kms_tight && work + KMS_MARGIN_BACK_US > period) {
+        kms_tight = 0;
+        kms_switches++;
+        kms_calm = kms_work_us = 0;
+    } else if (++kms_calm >= KMS_CALM) {
+        if (!kms_tight && kms_work_us + KMS_MARGIN_US < period) {
+            kms_tight = 1;
+            kms_switches++;
+        }
+        kms_calm = kms_work_us = 0;
+    }
+}
+
+static void kms_end_frame(int page);
+
 static void kms_end(int page)
 {
     pthread_mutex_lock(&kms_lock);
+    kms_judge(clock_ns());
+    kms_from[page] = kms_returned_ns;
+    kms_end_frame(page);
+    if (kms_tight) {
+        kms_tight_frames++;
+        kms_until_shown();
+    }
+    kms_returned_ns = clock_ns();
+    pthread_mutex_unlock(&kms_lock);
+}
+
+/* (locked) */
+static void kms_end_frame(int page)
+{
     if (kms_pending < 0) {
         if (kms_flip(page))
             kms_pending = page;
@@ -636,7 +713,6 @@ static void kms_end(int page)
                 break;
         }
     }
-    pthread_mutex_unlock(&kms_lock);
 }
 
 static void kms_close(void)
@@ -646,6 +722,23 @@ static void kms_close(void)
     kms_thread_on = 0;
     pthread_join(kms_thread, NULL);
     fprintf(stderr, "kms: %lu frames replaced before the panel showed them\n", kms_replaced);
+    {
+        unsigned long all = 0, sum = 0, upto = 0;
+        int p50 = -1, p95 = -1;
+        for (int i = 0; i < KMS_AGES; i++) {
+            all += kms_age[i];
+            sum += kms_age[i] * (unsigned long)i;
+        }
+        for (int i = 0; i < KMS_AGES && all; i++) {
+            upto += kms_age[i];
+            if (p50 < 0 && upto * 2 >= all) p50 = i;
+            if (p95 < 0 && upto * 20 >= all * 19) p95 = i;
+        }
+        if (all)
+            fprintf(stderr, "kms: from the buttons to the panel: %lu frames, mean %.1f ms, p50 %d, p95 %d; %lu refreshes repeated a "
+                    "picture; low latency %s, %lu frames without slack, %lu changes\n", all, (double)sum / (double)all, p50, p95,
+                    kms_repeats, kms_low ? "on" : "off", kms_tight_frames, kms_switches);
+    }
     if (kms_saved.mode_valid && kms_saved.fb_id) {
         struct drm_mode_crtc back = kms_saved;
         back.set_connectors_ptr = (uint64_t)(uintptr_t)&kms_conn;
