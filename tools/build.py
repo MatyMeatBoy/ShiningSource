@@ -122,6 +122,20 @@ def forward_structs(protos):
     return "\n".join(tags) + ("\n" if tags else "")
 
 
+# What a declaration starts with. A line needs a type before the name: `    sub_080949A8();` alone is a call. The words
+# below can stand in front of a call as a type would (`return sub_X();`), so they are not types here.
+_TYPE = r'(?!(?:return|else|do|goto|case|default|sizeof)\b)[A-Za-z_][\w \t\*]*[ \t\*]'
+
+
+def drop_declarations(text, name):
+    """Remove the declarations of `name` that cannot stand next to its hoisted prototype, and never a call to it."""
+    # without parameters, at any level
+    text = re.sub(r'^[ \t]*(?:extern\s+)?%s%s\s*\(\s*\)\s*;[ \t]*\n' % (_TYPE, re.escape(name)), "", text, flags=re.M)
+    # nor can a block-scope redeclaration with other parameter types
+    return re.sub(r'^[ \t]+(?:extern\s+)?%s%s\s*\((?:[^;{}()]|\([^()]*\))*\)\s*;[ \t]*\n' % (_TYPE, re.escape(name)),
+                  "", text, flags=re.M)
+
+
 def prepare(game, prefix=True, abi_flags=None, variant=None, prefix_after=False, wraps=()):
     """prefix: the target prepends an underscore to C symbols (32-bit Windows, Mach-O); ELF targets do not.
     variant: folder name under build/ when a target needs its own generated sources."""
@@ -156,10 +170,7 @@ def prepare(game, prefix=True, abi_flags=None, variant=None, prefix_after=False,
             if protos:
                 for n, p in found:
                     if p:       # a declaration without parameters cannot stand next to the real prototype
-                        text = re.sub(r'^[ \t]*(?:extern\s+)?(?:(?:const|unsigned|signed|struct|union)\s+)*[A-Za-z_][\w \t\*]*[ \t\*]%s\s*\(\s*\)\s*;[ \t]*\n' % re.escape(n), "", text, flags=re.M)
-                        # nor can a block-scope redeclaration with other parameter types
-                        text = re.sub(r'^[ \t]+(?:extern\s+)?[A-Za-z_][\w \t\*]*[ \t\*]%s\s*\((?:[^;{}()]|\([^()]*\))*\)\s*;[ \t]*\n'
-                                      % re.escape(n), "", text, flags=re.M)
+                        text = drop_declarations(text, n)
                 # after the includes, before first use: the function is called before the file declares it
                 at = max((m.end() for m in re.finditer(r'^#include[^\n]*\n', text, re.M)), default=0)
                 text = (text[:at] + "/* hoisted by tools/build.py: used before declared */\n" + forward_structs(protos)
