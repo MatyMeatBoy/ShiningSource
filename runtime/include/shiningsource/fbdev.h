@@ -186,6 +186,8 @@ int ss_fb_present_picture(const uint32_t *pixels, int width, int stride, const u
  * composes instead). */
 int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsigned decor_id,
                          const uint32_t *pixels, int stride, int x, int y, int w, int h);
+/* The top `rows` rows of a composed frame of the panel's size, written over the next picture of the two above. */
+void ss_fb_band(const void *pixels, int pitch, int rows);
 /* A composed XRGB8888 frame (normally the panel's size), centred. */
 void ss_fb_present_full(const void *pixels, int pitch, int w, int h);
 double ss_fb_refresh(void);             /* the panel's Hz, measured once; 0: no vsync (SS_FB_VSYNC=0 or none) */

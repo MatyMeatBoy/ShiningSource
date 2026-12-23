@@ -133,7 +133,7 @@ static struct drm_mode_crtc kms_saved;          /* what the screen showed before
 static struct drm_mode_modeinfo kms_mode;
 static struct { uint32_t handle, fb, pitch; uint64_t size; uint8_t *map; } kms_buf[KMS_BUFFERS];
 static pthread_mutex_t kms_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t kms_cond = PTHREAD_COND_INITIALIZER;
+static pthread_cond_t kms_cond;           /* made in kms_open, on the monotonic clock */
 static pthread_t kms_thread;
 static unsigned long kms_replaced;              /* frames replaced in the queue before the panel showed them */
 
@@ -584,6 +584,13 @@ measured:
     fb_period_ns = (uint64_t)(1e9 / hz);
     fb_refresh_hz = hz;
     kms_low = getenv("SS_LOW_LATENCY") && getenv("SS_LOW_LATENCY")[0] == '1';
+    {
+        pthread_condattr_t clock;
+        pthread_condattr_init(&clock);
+        pthread_condattr_setclock(&clock, CLOCK_MONOTONIC);
+        pthread_cond_init(&kms_cond, &clock);
+        pthread_condattr_destroy(&clock);
+    }
     kms_thread_on = 1;
     if (pthread_create(&kms_thread, NULL, kms_loop, NULL) != 0) {
         kms_thread_on = 0;
@@ -611,17 +618,24 @@ refused:
     return 0;
 }
 
+/* (locked) Wait for the panel's thread, a tenth of a second at most. By a clock that setting the time does not move:
+ * these consoles have no battery for theirs, and the network sets it in the middle of a game. */
+static int kms_wait(void)
+{
+    struct timespec until;
+    clock_gettime(CLOCK_MONOTONIC, &until);
+    until.tv_nsec += 100000000;
+    if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
+    return pthread_cond_timedwait(&kms_cond, &kms_lock, &until);
+}
+
 /* The buffer to draw in. Paced by the panel: wait while a frame is queued (it goes out at the next refresh). */
 static int kms_begin(void)
 {
     int page = 0;
     pthread_mutex_lock(&kms_lock);
     while (fb_vsync && kms_queued >= 0 && kms_thread_on) {
-        struct timespec until;
-        clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_nsec += 100000000;
-        if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
-        if (pthread_cond_timedwait(&kms_cond, &kms_lock, &until) != 0)
+        if (kms_wait() != 0)
             break;
     }
     if (kms_queued >= 0) {
@@ -640,11 +654,7 @@ static int kms_begin(void)
 static int kms_until_shown(void)
 {
     while (kms_pending >= 0 && kms_thread_on) {
-        struct timespec until;
-        clock_gettime(CLOCK_REALTIME, &until);
-        until.tv_nsec += 100000000;
-        if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
-        if (pthread_cond_timedwait(&kms_cond, &kms_lock, &until) != 0)
+        if (kms_wait() != 0)
             return 0;
     }
     return 1;
@@ -705,11 +715,7 @@ static void kms_end_frame(int page)
          * present call takes up the frame's time). Waiting in kms_begin instead gave the same frames, but the
          * present call returned at once and after half a second the game fell back to its own clock. */
         while (fb_vsync && kms_queued >= 0 && kms_thread_on) {
-            struct timespec until;
-            clock_gettime(CLOCK_REALTIME, &until);
-            until.tv_nsec += 100000000;
-            if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
-            if (pthread_cond_timedwait(&kms_cond, &kms_lock, &until) != 0)
+            if (kms_wait() != 0)
                 break;
         }
     }
@@ -1076,6 +1082,38 @@ static void frame_end(int page)
         write_shot(fb_pages > 1 ? fb_shown : 0);
 }
 
+/* Rows of a frame of the panel's size, from its top down, that go over the next picture presented by a direct path:
+ * what the renderer drew over the top of the picture (a notice, the status display), without composing the rest. */
+static struct { const uint8_t *pixels; int pitch, rows; } fb_band;
+static int fb_banded[KMS_BUFFERS];      /* per page: how many of its top rows hold a band */
+static unsigned long fb_bands;
+
+void ss_fb_band(const void *pixels, int pitch, int rows)
+{
+    fb_band.pixels = pixels;
+    fb_band.pitch = pitch;
+    fb_band.rows = rows < (int)fb_var.yres ? rows : (int)fb_var.yres;
+}
+
+/* A page whose band is gone, or shorter than it was, is written whole again. */
+static int band_left(int page)
+{
+    return fb_banded[page] > fb_band.rows;
+}
+
+static void band_write(int page)
+{
+    uint8_t *base = page_base(page);
+    fb_banded[page] = fb_band.rows;
+    if (!fb_band.rows)
+        return;
+    for (int y = 0; y < fb_band.rows; y++)
+        ss_fb_row(base + (size_t)y * fb_fix.line_length, fb_format,
+                  (const uint32_t *)(fb_band.pixels + (size_t)y * (size_t)fb_band.pitch), NULL, (int)fb_var.xres, 1, 1);
+    fb_band.rows = 0;                   /* for one picture */
+    fb_bands++;
+}
+
 int ss_fb_present_picture(const uint32_t *pixels, int width, int stride, const uint32_t *under)
 {
     int scale, out_w, out_h, left, top, page;
@@ -1097,6 +1135,8 @@ int ss_fb_present_picture(const uint32_t *pixels, int width, int stride, const u
     }
     page = frame_begin();
     base = page_base(page);
+    if (band_left(page))
+        fb_dirty |= 1u << page;
     if (fb_dirty & (1u << page)) {
         clear_rect(base, 0, 0, (int)fb_var.xres, top);
         clear_rect(base, 0, top + out_h, (int)fb_var.xres, (int)fb_var.yres - top - out_h);
@@ -1112,6 +1152,7 @@ int ss_fb_present_picture(const uint32_t *pixels, int width, int stride, const u
             memcpy(row + (size_t)k * fb_fix.line_length, row, row_bytes);
     }
     fb_canvas[page].valid = 0;
+    band_write(page);
     fb_fast++;
     frame_end(page);
     return 1;
@@ -1156,6 +1197,8 @@ int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsi
     left = ((int)fb_var.xres - canvas_w * scale) / 2;
     top = ((int)fb_var.yres - canvas_h * scale) / 2;
     page = frame_begin();
+    if (band_left(page))
+        fb_dirty |= 1u << page;
     full = (fb_dirty >> page & 1) || !fb_canvas[page].valid || fb_canvas[page].id != decor_id
         || fb_canvas[page].canvas_w != canvas_w || fb_canvas[page].canvas_h != canvas_h || fb_canvas[page].scale != scale
         || fb_canvas[page].x != x || fb_canvas[page].y != y || fb_canvas[page].w != w || fb_canvas[page].h != h;
@@ -1197,6 +1240,7 @@ int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsi
     fb_last_width = 0;                  /* a picture alone after this clears the screen first */
     if (full)
         fb_canvas_full++;
+    band_write(page);
     fb_fast++;
     frame_end(page);
     return 1;
@@ -1219,6 +1263,7 @@ void ss_fb_present_full(const void *pixels, int pitch, int w, int h)
     for (int y = 0; y < h; y++)
         ss_fb_row(base + (size_t)(top + y) * fb_fix.line_length + (size_t)left * (size_t)fb_bytes, fb_format,
                   (const uint32_t *)((const uint8_t *)pixels + (size_t)y * (size_t)pitch), NULL, w, 1, 1);
+    fb_banded[page] = 0;
     fb_dirty |= 1u << page;             /* what was composed around the picture stays until cleared */
     fb_generic++;
     frame_end(page);
@@ -1228,8 +1273,8 @@ void ss_fb_close(void)
 {
     if (!ss_fb_active())
         return;
-    fprintf(stderr, "fbdev: %lu frames presented: %lu by the direct path (%lu with the canvas decor redrawn), %lu composed\n",
-            fb_presented, fb_fast, fb_canvas_full, fb_generic);
+    fprintf(stderr, "fbdev: %lu frames presented: %lu by the direct path (%lu with the canvas decor redrawn, %lu with a band over them), %lu composed\n",
+            fb_presented, fb_fast, fb_canvas_full, fb_bands, fb_generic);
     if (kms_on) {
         console_restore();
         kms_close();

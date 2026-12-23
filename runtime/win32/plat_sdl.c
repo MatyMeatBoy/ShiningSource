@@ -1919,6 +1919,9 @@ static int menu_items(int *items)
     items[n++] = ITEM_BARS;             /* experimental: the triggers step the L and R bars backwards */
     items[n++] = ITEM_TOWN_SPAWN;       /* experimental: spawn in town square instead of inn bed */
     items[n++] = ITEM_STASH;            /* experimental: shared town storage across characters */
+#ifdef SS_FB_HOST
+    if (!fb_on)                         /* the framebuffer's direct path has no filters */
+#endif
     items[n++] = ITEM_SHADER;           /* post-processing filter presets */
     items[n++] = ITEM_GBA_COLOR;        /* authentic GBA color correction */
     if (!classic)
@@ -3585,6 +3588,12 @@ static void draw_game_texture(const SDL_FRect *source, const SDL_FRect *dst)
     SDL_Texture *prev_target;
     SDL_Texture *src_tex = texture;
     SDL_FRect src_rect = *source;
+#ifdef SS_FB_HOST
+    if (fb_on) {                        /* the same picture as the direct path's (menu, notices) */
+        SDL_RenderTexture(renderer, texture, source, dst);
+        return;
+    }
+#endif
     if (option_shader == SHADER_OFF) {
         SDL_RenderTexture(renderer, texture, source, dst);
         return;
@@ -3812,6 +3821,37 @@ static uint16_t qol_buttons(const bool *state)
  * or classic border) it goes to the framebuffer directly at the largest whole scale, centred, as the renderer's
  * whole-number logical presentation would place it; transparent pixels show the Soul field or black, as there.
  * Otherwise the software renderer composes the frame in fb_surface and that goes to the framebuffer. */
+static uint16_t show_picture(int width, int height);
+
+/* On the canvas a notice and the enlarged status display are over the top rows only: the renderer composes those
+ * rows, as it would the whole frame, and they are written over the picture of the direct path. 0: not possible. */
+static int fb_compose_band(const uint32_t *pixels, int width, int height)
+{
+    const int scale_x = ss_fb_width() / canvas_w, scale_y = ss_fb_height() / canvas_h;
+    const int scale = scale_x < scale_y ? scale_x : scale_y, above = (ss_fb_height() - canvas_h * scale) / 2;
+    SDL_Rect frame = { 0, 0, width, height }, clip = { 0, 0, canvas_w, 0 };
+    if (scale < 1 || canvas_w != logical_w || canvas_h != logical_h || texture_remade)
+        return 0;
+    if (notice_count)
+        clip.h = 2 * text_height() + 16;        /* the panel and its shadow (draw_notice) */
+    if (hud_have) {
+        int bottom = (canvas_h - height) / 2 + (SS_HUD_ROWS * hud_scale(canvas_w, scale) + scale - 1) / scale;
+        if (bottom > clip.h)
+            clip.h = bottom;
+    }
+    if (clip.h <= 0 || clip.h > canvas_h)
+        return 0;
+    if (fb_stale)
+        SDL_UpdateTexture(texture, &frame, pixels, width * 4);
+    fb_stale = 0;
+    SDL_SetRenderClipRect(renderer, &clip);
+    show_picture(width, height);
+    SDL_SetRenderClipRect(renderer, NULL);
+    SDL_FlushRenderer(renderer);
+    ss_fb_band(fb_surface->pixels, fb_surface->pitch, above + clip.h * scale);
+    return 1;
+}
+
 static int fb_direct(const uint32_t *pixels, int width, int height)
 {
     static uint32_t *field;
@@ -3819,13 +3859,20 @@ static int fb_direct(const uint32_t *pixels, int width, int height)
     const uint32_t *under = NULL;
     if (touch < 0)
         touch = getenv("SS_TOUCH") && atoi(getenv("SS_TOUCH")) != 0;
-    if (classic || menu_open || overlay_darkness || overlay_text[0] || notice_count || option_hud || hud_asked || hud_have || touch)
+    if (classic || menu_open || overlay_darkness || overlay_text[0] || touch)
+        return 0;
+    /* the status display's layer on its way in or out: the renderer's path settles it (draw_hud) */
+    if ((option_hud || hud_asked || hud_have) && !(option_hud && hud_asked && hud_have))
+        return 0;
+    if ((notice_count || hud_have) && !canvas_w)
         return 0;
     if (canvas_w) {
         /* the canvas: its decor is written to the screen only when it changes, the frame's shown part every time */
         const int x0 = (canvas_w - width) / 2, y0 = (canvas_h - height) / 2;
         canvas_decor_update(width, height);
         if (!canvas_decor)
+            return 0;
+        if ((notice_count || hud_have) && !fb_compose_band(pixels, width, height))
             return 0;
         {
             const uint32_t *shown = pixels + (size_t)(canvas_rect.y - y0) * (size_t)width + (size_t)(canvas_rect.x - x0);
@@ -3931,9 +3978,26 @@ uint16_t ss_plat_present(const uint32_t *pixels, int packed)
     if (part)
         part_from = SDL_GetTicksNS();
 #ifdef SS_FB_HOST
-    if (fb_on)
+    if (fb_on) {
         fb_stale = 1;                   /* uploaded only if the frame is composed */
-    else
+        if (option_gba_color) {
+            static uint32_t *colored;
+            static size_t room;
+            size_t need = (size_t)width * (size_t)(height + (hud ? SS_HUD_ROWS : 0));
+            if (need > room) {
+                free(colored);
+                colored = malloc(need * 4);
+                room = colored ? need : 0;
+            }
+            if (colored) {
+                apply_gba_colors(pixels, colored, width * height);
+                if (hud)                /* its own colours are made below: the layer goes along as it came */
+                    memcpy(colored + (size_t)width * (size_t)height, pixels + (size_t)width * (size_t)height,
+                           (size_t)SS_SCREEN_W * SS_HUD_ROWS * 4);
+                pixels = canvas_frame = colored;
+            }
+        }
+    } else
 #endif
     {
         static uint32_t color_buf[SS_MAX_VIEW_W * SS_SCREEN_H];
