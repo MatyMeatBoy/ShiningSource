@@ -167,6 +167,8 @@ def package(version, executables, image, sdl_source, sdl_library, audit, output)
         payload[f'{GAME}/{path.name}'] = path.read_bytes()
     for name in SIDE_ART:
         payload[f'{GAME}/assets/launcher/{name}'] = (ROOT / 'assets/launcher' / name).read_bytes()
+    for size in (16, 24, 32, 48, 64, 128, 256, 512):           # drawn by tools/make_icon.py
+        payload[f'{GAME}/assets/icons/icon-{size}.png'] = (ROOT / f'assets/icons/icon-{size}.png').read_bytes()
     for name, source in ra_build.package_files().items():     # the RetroAchievements set and badges, a CA bundle
         payload[f'{GAME}/{name}'] = source.read_bytes()
     assert not any(Path(n).suffix.lower() in ('.gba', '.sav') for n in payload), 'a ROM or a save must never be packaged'

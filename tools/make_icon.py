@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draw the port's icon: assets/icon.png (256 x 256), assets/icon.ico and the Android sizes.
+"""Draw the port's icon: assets/icon.png (256 x 256), assets/icon.ico, assets/icons (16 to 1024) and the Android sizes.
 
   make_icon.py
 
@@ -77,7 +77,11 @@ def sample(x, y, tile):
 def main():
     assets = ROOT / "assets"
     assets.mkdir(exist_ok=True)
-    images = {size: png(draw(size), size) for size in (16, 32, 48, 64, 128, 256)}
+    images = {size: png(draw(size), size) for size in (16, 24, 32, 48, 64, 128, 256)}
+    folder = assets / "icons"
+    folder.mkdir(exist_ok=True)
+    for size in (*images, 512, 1024):
+        (folder / f"icon-{size}.png").write_bytes(images.get(size) or png(draw(size), size))
     (assets / "icon.png").write_bytes(images[256])
     # .ico: a directory of PNG images (Windows Vista and later read them)
     entries, blobs, offset = b"", b"", 6 + 16 * len(images)
@@ -91,7 +95,7 @@ def main():
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "ic_launcher.png").write_bytes(png(draw(size), size))
     (ROOT / "runtime/web/favicon.png").write_bytes(images[64])
-    print("assets/icon.png, assets/icon.ico, android mipmaps, runtime/web/favicon.png")
+    print("assets/icon.png, assets/icon.ico, assets/icons, android mipmaps, runtime/web/favicon.png")
 
 
 if __name__ == "__main__":
