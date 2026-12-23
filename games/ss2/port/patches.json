@@ -786,6 +786,11 @@
    "why": "Experimental online remote combat sounds (SS_REMOTE_SFX, default on): remote-reachable charged-attack timer plays once before its loop. No local attack/collision ownership changes.",
    "find": "if (p->state != 0xD && sub_0800CCCC() == 0 && sub_0800CD34() == 0)\n        sub_0805865C(level + 0x100);",
    "replace": "if (ss_remote_sfx_allowed(p->state != 0xD) && sub_0800CCCC() == 0 && sub_0800CD34() == 0)\n        sub_0805865C(level + 0x100);"
+  },
+  {
+   "why": "Boss summon cleanup: some boss destructors (e.g. sub_080B22E8) zero gUnk_030056FC unconditionally when slot 0 is stopped, causing sub_080161A4's volatile mask check to skip stopping summoned enemy tasks in slots 1..4 on map exit/death.",
+   "find": "    var_r4_2 = 0;\n    maskPtr = (volatile s32 *)&gUnk_030056FC;\n    do {\n        bitMask = 1;\n        bitMask <<= var_r4_2;\n        if (*maskPtr & bitMask) {\n            sub_080003A8((s32)((u8 *)&gUnk_03004220 + (var_r4_2 * 0x28)));\n        }",
+   "replace": "    var_r4_2 = 0;\n    maskPtr = (volatile s32 *)&gUnk_030056FC;\n    do {\n        s32 taskCtrl = (s32)((u8 *)&gUnk_03004220 + (var_r4_2 * 0x28));\n        bitMask = 1;\n        bitMask <<= var_r4_2;\n        if ((*maskPtr & bitMask) || sub_08000470((u32)taskCtrl) != 0) {\n            sub_080003A8(taskCtrl);\n        }"
   }
  ],
  "code_0805A630.c": [
