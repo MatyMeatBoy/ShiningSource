@@ -1955,7 +1955,7 @@ static const char *item_label(int item)
         { "Restored Multiplayer Audio", "Audio multijoueur restauré", "Mehrspieler-Audio wiederhergestellt", "Audio multigiocatore ripristinato", "Audio Multijugador Restaurado" },
         { "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro" },
         { "Clear leftover boss summons", "Retirer les invocations du boss", "Boss-Beschwörungen entfernen", "Rimuovi evocazioni del boss", "Quitar invocados del jefe" },
-        { "Experimental: less input delay", "Expérimental : moins de latence", "Experimentell: weniger Verzögerung", "Sperimentale: meno ritardo", "Experimental: menos retraso" },
+        { "Experimental: less input delay", "Expérimental : moins de latence", "Experimentell: weniger Latenz", "Sperimentale: meno ritardo", "Experimental: menos retraso" },
         { "Game language", "Langue du jeu", "Spielsprache", "Lingua del gioco", "Idioma del juego" },
         { "Quit game", "Quitter le jeu", "Spiel beenden", "Esci dal gioco", "Salir del juego" },
     };
@@ -2532,9 +2532,9 @@ static int menu_info(char lines[INFO_LINES][INFO_BYTES])
 #ifdef SS_FB_HOST
         if (pad_icons())                /* the same line with the buttons drawn */
             SDL_snprintf(lines[n++], INFO_BYTES,
-                         ui_text("Hold %s 2 s: menu. %s: choose. %s: back", "%s 2 s : menu. %s : choisir. %s : retour",
-                                      "%s 2 s halten: Menü. %s: wählen. %s: zurück", "Tieni %s 2 s: menu. %s: scegli. %s: indietro",
-                                      "Mantén %s 2 s: menú. %s: elegir. %s: volver"),
+                         ui_text("%s 2 s: menu  %s choose  %s back", "%s 2 s : menu  %s choisir  %s retour",
+                                      "%s 2 s: Menü  %s wählen  %s zurück", "%s 2 s: menu  %s scegli  %s indietro",
+                                      "%s 2 s: menú  %s elegir  %s volver"),
                          pad_name(pad_buttons[2]), pad_name(pad_buttons[0]), pad_name(pad_buttons[1]));
         else
 #endif
