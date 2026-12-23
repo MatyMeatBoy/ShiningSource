@@ -22,6 +22,7 @@ static unsigned long ss_tolerated;
 #endif
 
 #include <math.h>
+#include <pthread.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -242,7 +243,100 @@ static int b_close(int handle)
 }
 
 static int b_remove(uint32_t path) { return remove(PTR(path)); }
-static int b_rename(uint32_t from, uint32_t to) { return rename(PTR(from), PTR(to)); }
+
+/* A save is renamed into place (core/flash.c, core/qol.c), which outlives a crash of the program but not a console
+ * switched off before the card has the data. A thread writes it through half a second after the last rename, so that
+ * neither the game nor its sound waits for the card; what is left is written at exit. */
+static pthread_mutex_t through_lock = PTHREAD_MUTEX_INITIALIZER;
+static char through_path[4][600];
+static int through_count, through_running;
+static unsigned through_change;
+
+static void write_through(void)
+{
+    char paths[4][600];
+    int count, fd;
+    pthread_mutex_lock(&through_lock);
+    count = through_count;
+    memcpy(paths, through_path, sizeof paths);
+    through_count = 0;
+    pthread_mutex_unlock(&through_lock);
+    for (int i = 0; i < count; i++) {
+        char *slash;
+        if ((fd = open(paths[i], O_RDONLY | O_CLOEXEC)) >= 0) {
+            if (fsync(fd) != 0)
+                fprintf(stderr, "save: %s could not be written through (%s)\n", paths[i], strerror(errno));
+            close(fd);
+        }
+        slash = strrchr(paths[i], '/');
+        if (slash)
+            slash[slash == paths[i]] = 0;
+        if ((fd = open(slash ? paths[i] : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC)) >= 0) {
+            fsync(fd);                  /* the names; not every file system has it */
+            close(fd);
+        }
+    }
+}
+
+static void *through_main(void *unused)
+{
+    unsigned seen;
+    int left;
+    (void)unused;
+    do {
+        do {
+            pthread_mutex_lock(&through_lock);
+            seen = through_change;
+            pthread_mutex_unlock(&through_lock);
+            usleep(500000);
+            pthread_mutex_lock(&through_lock);
+            left = seen != through_change;
+            pthread_mutex_unlock(&through_lock);
+        } while (left);
+        write_through();
+        pthread_mutex_lock(&through_lock);
+        left = through_count;
+        if (!left)
+            through_running = 0;
+        pthread_mutex_unlock(&through_lock);
+    } while (left);
+    return NULL;
+}
+
+static int b_rename(uint32_t from, uint32_t to)
+{
+    static int registered;
+    const char *path = PTR(to), *ending = strrchr(path, '.');
+    int result = rename(PTR(from), path), i, start = 0;
+    pthread_t thread;
+    if (result != 0 || strlen(path) >= sizeof through_path[0] || (ending && (!strcmp(ending, ".bak") || !strcmp(ending, ".damaged"))))
+        return result;
+    if (!registered) {
+        registered = 1;
+        atexit(write_through);
+    }
+    pthread_mutex_lock(&through_lock);
+    for (i = 0; i < through_count && strcmp(through_path[i], path); i++) { }
+    if (i < 4) {
+        strcpy(through_path[i], path);
+        if (i == through_count)
+            through_count++;
+    }
+    through_change++;
+    if (!through_running)
+        start = through_running = 1;
+    pthread_mutex_unlock(&through_lock);
+    if (start) {
+        if (pthread_create(&thread, NULL, through_main, NULL) == 0) {
+            pthread_detach(thread);
+        } else {
+            pthread_mutex_lock(&through_lock);
+            through_running = 0;
+            pthread_mutex_unlock(&through_lock);
+        }
+    }
+    return result;
+}
 
 static int b_getenv(uint32_t name, uint32_t out, uint32_t capacity)
 {

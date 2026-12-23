@@ -18,6 +18,10 @@ extern const uint32_t gSetup512KInfos[];
 
 static uint8_t memory[SIZE];
 static const char *save_path = "shiningsource.sav";
+/* One save of the game writes several sectors, and each one writes the file. BURST frames without one end it. */
+enum { BURST = 120 };
+static unsigned long last_store;
+static int stored, damaged;             /* the file at save_path is no whole save: it must not become the .bak */
 
 void ss_flash_set_path(const char *path)
 {
@@ -29,7 +33,8 @@ const char *ss_flash_get_path(void)
     return save_path;
 }
 
-/* Read a whole save file; 1 only if all of it was there. */
+/* Read a whole save file; 1 only if all of it was there. A file of zeros is what a file system leaves of one whose
+ * contents never reached the disk (the power went); a cartridge never reads so. */
 static int read_save(const char *path)
 {
     FILE *file = fopen(path, "rb");
@@ -38,17 +43,39 @@ static int read_save(const char *path)
         return 0;
     got = fread(memory, 1, SIZE, file);
     fclose(file);
-    return got == SIZE;
+    if (got != SIZE)
+        return 0;
+    for (got = 0; got < SIZE; got++)
+        if (memory[got])
+            return 1;
+    return 0;
+}
+
+static int exists(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (file)
+        fclose(file);
+    return file != NULL;
 }
 
 /* The save, or the previous one (<name>.bak) if the save is missing or cut short: a session that ended in the
  * middle of a write loses at most that write. A cartridge with nothing saved reads as all ones. */
 static void load(void)
 {
-    char backup[600];
+    char backup[600], aside[600];
     snprintf(backup, sizeof backup, "%s.bak", save_path);
+    snprintf(aside, sizeof aside, "%s.damaged", save_path);
+    stored = 0;
+    damaged = 0;
     if (read_save(save_path))
         return;
+    if (exists(save_path)) {            /* kept for whoever can mend it, and never put over the previous save */
+        damaged = 1;
+        remove(aside);
+        if (rename(save_path, aside) == 0)
+            fprintf(stderr, "save: %s was not whole; it is kept as %s\n", save_path, aside);
+    }
     if (read_save(backup)) {
         fprintf(stderr, "save: %s was missing or incomplete, the previous save was loaded\n", save_path);
         return;
@@ -56,14 +83,14 @@ static void load(void)
     memset(memory, 0xFF, SIZE);
 }
 
-/* Write the whole memory to a new file and only then put it in place of the save. The save it replaces stays as
- * <name>.bak. If the new file could not be written completely (a full disk), the existing save is not touched. */
+/* Write the whole memory to a new file and only then put it in place of the save. The save as it was
+ * before the game began to save stays as <name>.bak. If the new file could not be written completely (a full disk), the existing save is not touched. */
 static void store(void)
 {
     static int told;
     char temporary[600], backup[600];
     FILE *file;
-    int complete;
+    int complete, first = !stored || ss_frame_number() - last_store > BURST;
     snprintf(temporary, sizeof temporary, "%s.tmp", save_path);
     snprintf(backup, sizeof backup, "%s.bak", save_path);
     file = fopen(temporary, "wb");
@@ -78,8 +105,16 @@ static void store(void)
         told = 1;
         return;
     }
-    remove(backup);
-    rename(save_path, backup);  /* fails harmlessly when there is no save yet */
+    if (first && !damaged && exists(save_path)) {
+        remove(backup);
+        rename(save_path, backup);
+    }
+    damaged = 0;
+    stored = 1;
+    last_store = ss_frame_number();
+    if (rename(temporary, save_path) == 0)
+        return;
+    remove(save_path);          /* Windows does not rename over a file */
     if (rename(temporary, save_path) != 0 && !told) {
         fprintf(stderr, "save: the new save could not be put in place (%s)\n", save_path);
         told = 1;
