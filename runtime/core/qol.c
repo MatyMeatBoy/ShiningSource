@@ -91,6 +91,20 @@ int ss_qol_town_spawn(void)
     return town_spawn_enabled;
 }
 
+/* A fault of the cartridge, corrected only on request: leaving a map ends the five enemy tasks by the bits of a mask,
+ * and the destructor of some bosses clears that whole mask when the first task ends, so the enemies they summoned are
+ * left running. With this on, a task that is still scheduled is ended too. On with SS_FIX_BOSS_SUMMONS=1, and with the
+ * town square respawn, whose own clean-up (code_08087CC0.c) relies on no enemy being left. */
+int ss_fix_boss_summons(void)
+{
+    static int asked = -1;
+    if (asked < 0) {
+        const char *text = getenv("SS_FIX_BOSS_SUMMONS");
+        asked = text && text[0] == '1';
+    }
+    return asked || ss_qol_town_spawn();
+}
+
 /* Shared storage (stash) across all character slots, off unless SS_QOL_STASH=1 or enabled in Options.
  * Each character keeps its own personal storage in personal_stash (preserved in shiningsource.sav), while
  * shared storage lives in <save_path>.stash. Live toggling (Esc or F9) swaps between them outside shops/storage. */
