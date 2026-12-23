@@ -92,11 +92,6 @@ static const uint16_t dispatch_order[14] = {
 static uint32_t *const handler_table = (uint32_t *)(uintptr_t)0x030012A0u;
 
 static unsigned long frame_count, frame_limit, dump_at;
-
-unsigned long ss_frame_number(void)
-{
-    return frame_count;
-}
 static int test_render;                 /* SS_TEST_RENDER: the picture's width, 0 if not asked */
 static uint32_t picture_hash = 2166136261u;
 static unsigned long picture_count;
