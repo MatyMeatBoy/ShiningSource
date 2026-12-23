@@ -1239,6 +1239,7 @@ static const uint8_t *glyph(char c)
 /* font_texture (declared with make_textures): the cells in a 16 x 16 grid, letters white, outline dark;
  * font_state: 0 not looked for, 1 found, -1 not there */
 static uint8_t font_left[256], font_wide[256];
+static int text_columns;                /* 1: eight columns a character, as the game writes (its menus, the notices) */
 static int block_text;                  /* 1: use the 5 x 7 dots even with the typeface (a very small window) */
 
 #if !defined(__ANDROID__) && !defined(SS_REBASED_HOST)
@@ -1290,7 +1291,7 @@ static void font_find(void)
         for (y = 0; y < 16; y++)
             for (x = 0; x < 8; x++) {
                 int value = (cells[cell * CELL + y * 4 + x / 2] >> (x & 1 ? 4 : 0)) & 15;
-                pixels[((cell / 16) * 16 + y) * 128 + (cell % 16) * 8 + x] = !value ? 0 : value == 1 ? 0xFFFFFFFFu : 0xFF181C30u;
+                pixels[((cell / 16) * 16 + y) * 128 + (cell % 16) * 8 + x] = !value ? 0 : value == 1 ? 0xFFFFFFFFu : 0xFF081018u;
                 if (value && x < first) first = x;
                 if (value && x > last) last = x;
             }
@@ -1514,10 +1515,10 @@ static int text_width(const char *text, int bytes)
             text += used;
             continue;
         }
-        width += !game ? 6 : cell < 0 || !font_wide[cell] ? FONT_SPACE : font_wide[cell] - 1;
+        width += !game ? 6 : text_columns ? 8 : cell < 0 || !font_wide[cell] ? FONT_SPACE : font_wide[cell] - 1;
         text += used;
     }
-    return width ? width + (game ? 1 : -1) : 0;
+    return width ? width + (!game ? -1 : text_columns ? 0 : 1) : 0;
 }
 
 /* How many bytes of a line fit in `room` units (whole characters). */
@@ -1559,13 +1560,13 @@ static void draw_text(const char *text, int bytes, int x, int y, int r, int g, i
         if (game) {
             int cell = font_cell(c);
             if (cell < 0 || !font_wide[cell]) {
-                x += FONT_SPACE;
+                x += text_columns ? 8 : FONT_SPACE;
                 continue;
             }
             source = (SDL_FRect){ (float)((cell % 16) * 8 + font_left[cell]), (float)((cell / 16) * 16), (float)font_wide[cell], 16 };
-            box = (SDL_FRect){ (float)x, (float)y, (float)font_wide[cell], 16 };
+            box = (SDL_FRect){ (float)(x + (text_columns ? font_left[cell] : 0)), (float)y, (float)font_wide[cell], 16 };
             SDL_RenderTexture(renderer, font_texture, &source, &box);
-            x += font_wide[cell] - 1;
+            x += text_columns ? 8 : font_wide[cell] - 1;
         } else {
             const uint8_t *rows = glyph(block_char(c));
             for (row = 0; row < 7; row++)
@@ -1579,7 +1580,7 @@ static void draw_text(const char *text, int bytes, int x, int y, int r, int g, i
     }
 }
 
-static void draw_notice_panel(SDL_FRect box, int alpha, int rebel);
+static void game_box(float x, float y, float w, float h, int alpha);
 
 /* Fade the whole picture. Keep the prompt in the game's top margin, above dialogue. */
 static int draw_overlay(int width, int height, int left, int top, int view)
@@ -1587,6 +1588,7 @@ static int draw_overlay(int width, int height, int left, int top, int view)
     SDL_FRect box;
     const char *heading;
     int length, wide, heading_wide, panel_wide, tall;
+    text_columns = 0;                   /* (the vote's line is long: letters closer together) */
     if (overlay_darkness > 0) {
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(renderer, 0, 0, 0, (Uint8)overlay_darkness);
@@ -1595,19 +1597,19 @@ static int draw_overlay(int width, int height, int left, int top, int view)
     }
     if (!overlay_text[0])
         return 0;
-    heading = ui_text("SKIP SCENE", "PASSER LA SCÈNE", "SZENE ÜBERSPRINGEN",
-                           "SALTA SCENA", "SALTAR ESCENA");
+    heading = ui_text("Skip scene", "Passer la scène", "Szene überspringen",
+                           "Salta scena", "Saltar escena");
     length = text_fit(overlay_text, view - 16);
     wide = text_width(overlay_text, length);
     heading_wide = text_width(heading, -1);
     panel_wide = wide > heading_wide ? wide : heading_wide;
     tall = text_height();
     box = (SDL_FRect){ (float)(left + (view - panel_wide) / 2 - 6), (float)top + 2,
-                       (float)(panel_wide + 12), (float)(2 * tall + 10) };
-    draw_notice_panel(box, 255, 0);
-    draw_text(heading, -1, left + (view - heading_wide) / 2, top + 5, 235, 197, 120, 255);
-    draw_text(overlay_text, length, left + (view - wide) / 2, top + 8 + tall, 255, 244, 214, 255);
-    return 2 * tall + 14;  /* if an achievement is also visible, stack it immediately after the vote */
+                       (float)(panel_wide + 12), (float)(2 * tall + 12) };
+    game_box(box.x, box.y, box.w, box.h, 255);
+    draw_text(heading, -1, left + (view - heading_wide) / 2, top + 7, 255, 198, 99, 255);
+    draw_text(overlay_text, length, left + (view - wide) / 2, top + 7 + tall, 255, 255, 231, 255);
+    return 2 * tall + 16;  /* if an achievement is also visible, stack it immediately after the vote */
 }
 
 /* ---- notices: a heading and one line, over the top of the picture for a few seconds ----
@@ -1648,39 +1650,35 @@ void ss_plat_notice(const char *heading, const char *text, int rebel, const uint
     }
 }
 
-static void draw_notice_panel(SDL_FRect box, int alpha, int rebel)
+/* The game's message box: one flat colour in a frame two pixels wide, lit from the top left, between two dark lines,
+ * its outer corners cut. Drawn, with the colours the game shows; `alpha` is for the notices, which fade. */
+static void game_box(float x, float y, float w, float h, int alpha)
 {
-    SDL_FRect shadow = { box.x + 1, box.y + 2, box.w, box.h };
-    SDL_FPoint grain[256];
-    float right = box.x + box.w - 1, bottom = box.y + box.h - 1;
-    SDL_FPoint outline[] = {
-        { box.x + 2, box.y }, { right - 2, box.y }, { right, box.y + 2 },
-        { right, bottom - 2 }, { right - 2, bottom }, { box.x + 2, bottom },
-        { box.x, bottom - 2 }, { box.x, box.y + 2 }, { box.x + 2, box.y },
+    static const struct { Uint8 r, g, b; } dark = { 8, 16, 24 }, light = { 255, 198, 99 }, shade = { 239, 148, 33 }, face = { 90, 148, 156 };
+    const struct { float x, y, w, h; Uint8 r, g, b; } part[] = {
+        { x + 2, y, w - 4, 1, dark.r, dark.g, dark.b }, { x + 2, y + h - 1, w - 4, 1, dark.r, dark.g, dark.b },
+        { x, y + 2, 1, h - 4, dark.r, dark.g, dark.b }, { x + w - 1, y + 2, 1, h - 4, dark.r, dark.g, dark.b },
+        { x + 1, y + 1, 1, 1, dark.r, dark.g, dark.b }, { x + w - 2, y + 1, 1, 1, dark.r, dark.g, dark.b },
+        { x + 1, y + h - 2, 1, 1, dark.r, dark.g, dark.b }, { x + w - 2, y + h - 2, 1, 1, dark.r, dark.g, dark.b },
+        { x + 2, y + 1, w - 4, 1, light.r, light.g, light.b }, { x + 1, y + 2, w - 3, 1, light.r, light.g, light.b },
+        { x + 1, y + 3, 2, h - 6, light.r, light.g, light.b },
+        { x + w - 2, y + 2, 1, 1, shade.r, shade.g, shade.b }, { x + w - 3, y + 3, 2, h - 6, shade.r, shade.g, shade.b },
+        { x + 1, y + h - 3, w - 2, 1, shade.r, shade.g, shade.b }, { x + 2, y + h - 2, w - 4, 1, shade.r, shade.g, shade.b },
+        { x + 3, y + 3, w - 6, 1, dark.r, dark.g, dark.b }, { x + 3, y + h - 4, w - 6, 1, dark.r, dark.g, dark.b },
+        { x + 3, y + 4, 1, h - 8, dark.r, dark.g, dark.b }, { x + w - 4, y + 4, 1, h - 8, dark.r, dark.g, dark.b },
+        { x + 4, y + 4, w - 8, h - 8, face.r, face.g, face.b },
     };
-    int count = 0, row, column;
-
+    const SDL_FRect low = { x + 2, y + h, w - 2, 1 }, side = { x + w, y + 2, 1, h - 2 };
+    int i;
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, (Uint8)(alpha * 125 / 255));
-    SDL_RenderFillRect(renderer, &shadow);
-    for (row = 1; row < (int)box.h - 1; ++row) {
-        int edge = row < 3 || row >= (int)box.h - 3 ? 2 : 1;
-        int depth = row * 16 / (int)box.h;
-        SDL_SetRenderDrawColor(renderer, (Uint8)(22 - depth / 2), (Uint8)(48 - depth),
-                               (Uint8)(39 - depth), (Uint8)(alpha * 247 / 255));
-        SDL_RenderLine(renderer, box.x + edge, box.y + row, right - edge, box.y + row);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, (Uint8)(alpha * 150 / 255));
+    SDL_RenderFillRect(renderer, &low);
+    SDL_RenderFillRect(renderer, &side);
+    for (i = 0; i < (int)SDL_arraysize(part); i++) {
+        const SDL_FRect box = { part[i].x, part[i].y, part[i].w, part[i].h };
+        SDL_SetRenderDrawColor(renderer, part[i].r, part[i].g, part[i].b, (Uint8)alpha);
+        SDL_RenderFillRect(renderer, &box);
     }
-    for (row = 4; row < (int)box.h - 3; row += 5)
-        for (column = 4 + row * 3 % 11; column < (int)box.w - 3 && count < (int)SDL_arraysize(grain); column += 11)
-            grain[count++] = (SDL_FPoint){ box.x + column, box.y + row };
-    SDL_SetRenderDrawColor(renderer, 190, 157, 92, (Uint8)(alpha * 34 / 255));
-    SDL_RenderPoints(renderer, grain, count);
-    SDL_SetRenderDrawColor(renderer, rebel ? 170 : 160, rebel ? 80 : 117, rebel ? 109 : 58, (Uint8)alpha);
-    SDL_RenderLines(renderer, outline, (int)SDL_arraysize(outline));
-    SDL_SetRenderDrawColor(renderer, rebel ? 232 : 211, rebel ? 131 : 177, rebel ? 151 : 102, (Uint8)alpha);
-    SDL_RenderLine(renderer, box.x + 3, box.y + 1, right - 3, box.y + 1);
-    SDL_SetRenderDrawColor(renderer, 69, 49, 27, (Uint8)alpha);
-    SDL_RenderLine(renderer, box.x + 3, bottom - 1, right - 3, bottom - 1);
 }
 
 /* Draw the notice whose turn it is, centred at the top of the picture: `width` columns from (left, top). */
@@ -1693,6 +1691,7 @@ static void draw_notice(int left, int top, int width)
 
     if (!notice_count)
         return;
+    text_columns = 1;
     if (notice->icon && !notice_texture && (!notice_age || texture_remade)) {
         notice_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, notice->icon_size, notice->icon_size);
         if (notice_texture) {
@@ -1720,17 +1719,18 @@ static void draw_notice(int left, int top, int width)
     shown_wide = text_width(line, shown);
     wide = shown_wide > heading_wide ? shown_wide : heading_wide;
     x = left + (width - wide - icon) / 2 + icon;
-    box = (SDL_FRect){ (float)(x - 6 - icon), (float)top + 2, (float)(wide + 12 + icon), (float)(2 * tall + 10) };
-    draw_notice_panel(box, alpha, notice->rebel);
-    draw_text(notice->heading, heading, x + (wide - heading_wide) / 2, top + 5, notice->rebel ? 252 : 235, notice->rebel ? 157 : 197,
-              notice->rebel ? 188 : 120, alpha);
-    draw_text(line, shown, x + (wide - shown_wide) / 2, top + 8 + tall, 255, 244, 214, alpha);
+    box = (SDL_FRect){ (float)(x - 6 - icon), (float)top + 2, (float)(wide + 12 + icon), (float)(2 * tall + 12) };
+    game_box(box.x, box.y, box.w, box.h, alpha);
+    draw_text(notice->heading, heading, x + (wide - heading_wide) / 2, top + 7, 255, notice->rebel ? 173 : 198,
+              notice->rebel ? 173 : 99, alpha);
+    draw_text(line, shown, x + (wide - shown_wide) / 2, top + 7 + tall, 255, 255, 231, alpha);
+    text_columns = 0;
     if (notice_texture) {
-        box = (SDL_FRect){ (float)(x - icon), (float)(top + 2 + (2 * tall + 10 - NOTICE_ICON) / 2), NOTICE_ICON, NOTICE_ICON };
+        box = (SDL_FRect){ (float)(x - icon), (float)(top + 2 + (2 * tall + 12 - NOTICE_ICON) / 2), NOTICE_ICON, NOTICE_ICON };
         SDL_SetTextureAlphaMod(notice_texture, (Uint8)alpha);
         SDL_RenderTexture(renderer, notice_texture, NULL, &box);
         box.x -= 1; box.y -= 1; box.w += 2; box.h += 2;
-        SDL_SetRenderDrawColor(renderer, 149, 111, 61, (Uint8)alpha);
+        SDL_SetRenderDrawColor(renderer, 8, 16, 24, (Uint8)alpha);
         SDL_RenderRect(renderer, &box);
     }
     if (++notice_age >= NOTICE_FRAMES) {
@@ -1879,7 +1879,6 @@ static uint16_t touch_buttons(int width, int height)
  * written to stderr. */
 enum { ITEM_RESUME, ITEM_MODE, ITEM_BORDER, ITEM_STYLE, ITEM_SIDES, ITEM_WINDOW_MODE, ITEM_VSYNC, ITEM_VOLUME, ITEM_SMOOTH, ITEM_SKIP,
        ITEM_BARS, ITEM_TOWN_SPAWN, ITEM_STASH, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_BOSS_SUMMONS, ITEM_LOW_LATENCY, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
-enum { INFO_LINES = 8, INFO_BYTES = 96 };
 static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
 static int menu_language_error;
@@ -1936,38 +1935,39 @@ static int menu_items(int *items)
     return n;
 }
 
+static int pad_icons(void);
+
 static const char *item_label(int item)
 {
     static const char *const names[ITEM_KINDS][SS_LANG_COUNT] = {
         { "Resume", "Reprendre", "Fortsetzen", "Riprendi", "Continuar" },
-        { "Screen mode", "Mode d'écran", "Bildmodus", "Modalità schermo", "Modo de pantalla" },
-        { "Border size", "Taille de la bordure", "Randgröße", "Spessore bordo", "Grosor del borde" },
-        { "Border style", "Style de bordure", "Randstil", "Stile bordo", "Aspecto del borde" },
+        { "Screen", "Écran", "Bild", "Schermo", "Pantalla" },
+        { "Border size", "Taille du cadre", "Rahmengröße", "Spessore bordo", "Grosor del borde" },
+        { "Border", "Cadre", "Rahmen", "Bordo", "Borde" },
         { "Sides", "Côtés", "Seiten", "Lati", "Lados" },
-        { "Window mode", "Mode fenêtre", "Fenstermodus", "Modalità finestra", "Modo de ventana" },
-        { "VSync", "VSync", "VSync", "VSync", "VSync" },
+        { "Window", "Fenêtre", "Fenster", "Finestra", "Ventana" },
+        { "Steady picture", "Image stable", "Ruhiges Bild", "Immagine stabile", "Imagen estable" },
         { "Volume", "Volume", "Lautstärke", "Volume", "Volumen" },
-        { "Smooth fast blinking", "Atténuer le clignotement", "Schnelles Blinken glätten", "Attenua lampeggi rapidi", "Suavizar parpadeo rápido" },
-        { "Skip scene with Start", "Passer la scène avec Start", "Szene mit Start überspringen", "Salta scena con Start", "Saltar escena con Start" },
-        { "LT / RT: bars backwards", "LT / RT : barres en arrière", "LT / RT: Leisten rückwärts", "LT / RT: barre indietro", "LT / RT: barras hacia atrás" },
-        { "Town square spawn", "Apparition en place", "Stadtplatz-Start", "Inizio in piazza", "Aparecer en la plaza" },
-        { "Shared storage", "Coffre partagé", "Geteiltes Lager", "Deposito condiviso", "Almacén compartido" },
-        { "Shader", "Shader", "Shader", "Shader", "Shader" },
+        { "Soft flashes", "Éclats atténués", "Sanftes Blinken", "Lampeggi attenuati", "Destellos suaves" },
+        { "Skip scenes", "Passer les scènes", "Szenen überspringen", "Salta le scene", "Saltar escenas" },
+        { "LT/RT: bars", "LT/RT : barres", "LT/RT: Leisten", "LT/RT: barre", "LT/RT: barras" },
+        { "Start in the square", "Départ sur la place", "Start am Platz", "Inizio in piazza", "Empezar en la plaza" },
+        { "Shared storage", "Coffre partagé", "Geteiltes Lager", "Deposito comune", "Almacén compartido" },
+        { "Filter", "Filtre", "Filter", "Filtro", "Filtro" },
         { "GBA colors", "Couleurs GBA", "GBA-Farben", "Colori GBA", "Colores GBA" },
-        { "Experimental: larger status", "Expérimental : état agrandi", "Experimentell: größere Anzeige", "Sperimentale: stato ingrandito", "Experimental: indicadores grandes" },
-        { "Restored Multiplayer Audio", "Audio multijoueur restauré", "Mehrspieler-Audio wiederhergestellt", "Audio multigiocatore ripristinato", "Audio Multijugador Restaurado" },
+        { "Large gauges", "Grandes jauges", "Große Anzeigen", "Indicatori grandi", "Indicadores grandes" },
+        { "Allies' sounds", "Sons des alliés", "Klänge der Gruppe", "Suoni dei compagni", "Sonidos de aliados" },
         { "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro", "Wide Pro" },
-        { "Clear leftover boss summons", "Retirer les invocations du boss", "Boss-Beschwörungen entfernen", "Rimuovi evocazioni del boss", "Quitar invocados del jefe" },
-        { "Experimental: less input delay", "Expérimental : moins de latence", "Experimentell: weniger Latenz", "Sperimentale: meno ritardo", "Experimental: menos retraso" },
-        { "Game language", "Langue du jeu", "Spielsprache", "Lingua del gioco", "Idioma del juego" },
-        { "Quit game", "Quitter le jeu", "Spiel beenden", "Esci dal gioco", "Salir del juego" },
+        { "No boss leftovers", "Sans restes du boss", "Keine Boss-Reste", "Niente resti del boss", "Quitar invocados" },
+        { "Quick response", "Réponse rapide", "Schnelle Reaktion", "Risposta rapida", "Respuesta rápida" },
+        { "Language", "Langue", "Sprache", "Lingua", "Idioma" },
+        { "Quit", "Quitter", "Beenden", "Esci", "Salir" },
     };
-    if (item == ITEM_QUIT && menu_quit_armed)
-        return ui_text("Press again to quit", "Appuyer encore pour quitter", "Erneut drücken zum Beenden",
-                            "Premi ancora per uscire", "Pulsa otra vez para salir");
     if (item == ITEM_BARS && pad_uses_gamecube)
-        return ui_text("Keyboard: bars backwards", "Clavier : barres en arrière", "Tastatur: Leisten rückwärts",
-                            "Tastiera: barre indietro", "Teclado: barras hacia atrás");
+        return ui_text("Keyboard: bars", "Clavier : barres", "Tastatur: Leisten", "Tastiera: barre", "Teclado: barras");
+    if (item == ITEM_BARS && pad_icons())
+        return ui_text(ICON_TEXT("\x86") ICON_TEXT("\x87") " Bars", ICON_TEXT("\x86") ICON_TEXT("\x87") " Barres", ICON_TEXT("\x86") ICON_TEXT("\x87") " Leisten",
+                       ICON_TEXT("\x86") ICON_TEXT("\x87") " Barre", ICON_TEXT("\x86") ICON_TEXT("\x87") " Barras");
     return names[item][display_language];
 }
 
@@ -1998,8 +1998,7 @@ static const char *item_value(int item, char *buffer, size_t capacity)
     case ITEM_WINDOW_MODE: return window_modes[option_window_mode][language];
     case ITEM_VSYNC:
         if (option_vsync == 2)
-            return vsync_refused ? ui_text("VRR (no sync)", "VRR (sans synchro)", "VRR (ohne Sync)",
-                                                "VRR (senza sync)", "VRR (sin sincronía)") : "VRR";
+            return "VRR";
         return option_vsync ? on : off;
     case ITEM_VOLUME: SDL_snprintf(buffer, capacity, "%d%%", option_volume); return buffer;
     case ITEM_SMOOTH: return option_smooth ? on : off;
@@ -2021,7 +2020,7 @@ static const char *item_value(int item, char *buffer, size_t capacity)
 #endif
     case ITEM_LANGUAGE:
         return menu_language == SS_LANG_UNCHOSEN
-            ? ui_text("(to be chosen)", "(à choisir)", "(auswählen)", "(da scegliere)", "(por escoger)")
+            ? "---"
             : languages[menu_language];
     }
     return NULL;
@@ -2279,8 +2278,7 @@ static void menu_command(int command)
         menu_open = 1;
         menu_language = ss_game_language_preference();
         menu_language_error = 0;
-        menu_row = 0;
-        menu_quit_armed = 0;
+        menu_quit_armed = 0;            /* (the entry chosen last time is still the chosen one, as in the game's menus) */
         if (test_log)
             fprintf(stderr, "menu: opened at picture %ld, game frame %ld\n", pictures, game_frames);
         return;
@@ -2501,122 +2499,57 @@ static const char *pad_name(SDL_GamepadButton button)
     return "?";
 }
 
-static const char *key_name(SDL_Scancode code)
+/* The line in the box under the entries: a question, what the game cannot do at once, or what to do here. */
+static const char *menu_line(int item)
 {
-    const char *name = SDL_GetScancodeName(code);
-    return name && *name ? name : "?";
-}
-
-/* The lines under the entries: whether the game waits, the controls as they are bound (they are changed in the
- * launcher), and how the menu is used. */
-static int menu_info(char lines[INFO_LINES][INFO_BYTES])
-{
-    int n = 0;
-    SDL_snprintf(lines[n++], INFO_BYTES, "%s", menu_online
-        ? ui_text("Online: the game keeps running", "En ligne : la partie continue", "Online: Das Spiel läuft weiter",
-                       "Online: la partita continua", "En línea: el juego sigue en marcha")
-        : ui_text("Game paused", "Jeu en pause", "Spiel pausiert", "Gioco in pausa", "Juego en pausa"));
-#ifndef __ANDROID__
-#ifdef SS_FB_HOST
-    if (!fb_on)                         /* a handheld on its framebuffer has no keyboard */
-#endif
-    {
-        SDL_snprintf(lines[n++], INFO_BYTES, "%s: A=%s B=%s L=%s R=%s",
-                     ui_text("Keys", "Touches", "Tasten", "Tasti", "Teclas"),
-                     key_name(keys[0]), key_name(keys[1]), key_name(keys[9]), key_name(keys[8]));
-        SDL_snprintf(lines[n++], INFO_BYTES, "Start=%s Select=%s", key_name(keys[3]), key_name(keys[2]));
-    }
-#endif
-    if (gamepad || pad_icons()) {       /* (or a handheld whose buttons are read without SDL's mapping) */
-        SDL_snprintf(lines[n++], INFO_BYTES, "%s: A=%s B=%s L=%s R=%s",
-                     ui_text("Pad", "Manette", "Controller", "Pad", "Mando"),
-                     pad_name(pad_buttons[0]), pad_name(pad_buttons[1]), pad_name(pad_buttons[9]), pad_name(pad_buttons[8]));
-        SDL_snprintf(lines[n++], INFO_BYTES, "Start=%s Select=%s", pad_name(pad_buttons[3]), pad_name(pad_buttons[2]));
-#ifdef SS_FB_HOST
-        if (pad_icons())                /* the same line with the buttons drawn */
-            SDL_snprintf(lines[n++], INFO_BYTES,
-                         ui_text("%s 2 s: menu  %s choose  %s back", "%s 2 s : menu  %s choisir  %s retour",
-                                      "%s 2 s: Menü  %s wählen  %s zurück", "%s 2 s: menu  %s scegli  %s indietro",
-                                      "%s 2 s: menú  %s elegir  %s volver"),
-                         pad_name(pad_buttons[2]), pad_name(pad_buttons[0]), pad_name(pad_buttons[1]));
-        else
-#endif
-        SDL_snprintf(lines[n++], INFO_BYTES, "%s",
-#ifdef SS_FB_HOST
-                     ui_text("Hold Select 2 s: menu. A: choose. B: back", "Select 2 s : menu. A : choisir. B : retour",
-                                  "Select 2 s halten: Menü. A: wählen. B: zurück", "Tieni Select 2 s: menu. A: scegli. B: indietro",
-                                  "Mantén Select 2 s: menú. A: elegir. B: volver"));
-#else
-                     ui_text("Select+Start: menu. A: choose. B: back", "Select+Start : menu. A : choisir. B : retour",
-                                  "Select+Start: Menü. A: wählen. B: zurück", "Select+Start: menu. A: scegli. B: indietro",
-                                  "Select+Start: menú. A: elegir. B: volver"));
-#endif
-    } else {
-#ifdef __ANDROID__
-        SDL_snprintf(lines[n++], INFO_BYTES, "%s",
-                     ui_text("Touch an option to change it", "Touchez une option pour la modifier",
-                                  "Zum Ändern eine Option antippen", "Tocca un'opzione per cambiarla", "Toca una opción para cambiarla"));
-#else
-        SDL_snprintf(lines[n++], INFO_BYTES, "%s",
-                     ui_text("Arrows: move and change. Esc: back", "Flèches : naviguer et modifier. Échap : retour",
-                                  "Pfeile: bewegen und ändern. Esc: zurück", "Frecce: sposta e cambia. Esc: indietro",
-                                  "Flechas: mover y cambiar. Esc: volver"));
-#endif
-    }
+    if (item == ITEM_QUIT && menu_quit_armed)
+        return ui_text("Quit without saving?", "Quitter sans sauvegarder ?", "Ohne Speichern beenden?", "Uscire senza salvare?", "¿Salir sin guardar?");
     if (menu_language_error)
-        SDL_snprintf(lines[n++], INFO_BYTES, "%s",
-                     ui_text("Language could not be saved", "Impossible d'enregistrer la langue",
-                                  "Sprache konnte nicht gespeichert werden", "Impossibile salvare la lingua",
-                                  "No se pudo guardar el idioma"));
-    else if (menu_language != SS_LANG_UNCHOSEN && menu_language != display_language)
-        SDL_snprintf(lines[n++], INFO_BYTES, "%s",
-                     ui_text("Restart the game to change language", "Redémarrez le jeu pour changer la langue",
-                                  "Sprache ändert sich nach dem Neustart", "Riavvia il gioco per cambiare lingua",
-                                  "Reinicia el juego para cambiar el idioma"));
-    return n;
+        return ui_text("It could not be saved", "Sauvegarde impossible", "Speichern nicht möglich", "Impossibile salvare", "No se pudo guardar");
+    if (item == ITEM_LANGUAGE && menu_language != SS_LANG_UNCHOSEN && menu_language != display_language)
+        return ui_text("From the next start on", "Au prochain démarrage", "Ab dem nächsten Start", "Dal prossimo avvio", "Al volver a empezar");
+    if (menu_online)
+        return ui_text("The others play on", "Les autres continuent", "Die anderen spielen weiter", "Gli altri continuano", "Los demás siguen jugando");
+    return ui_text("Choose an option", "Choisissez une option", "Wähle eine Option", "Scegli un'opzione", "Elige una opción");
 }
 
-/* Draw the menu over the finished picture. It has its own scale: the largest whole number at which the panel
- * fits the window, whatever the picture's mode, so it reads the same over a small classic picture and a wide
- * one. In a window too small for the game's typeface it falls back to the 5 x 7 dots. The look is the port's
- * "Soul" one, as the launcher's: a deep blue-green panel with points of light, a gold frame and jewels. */
+/* A small arrow like those of the game's status page: white, pointing left or right, with a dark outline. */
+static void menu_arrow(int x, int y, int left)
+{
+    int k;
+    for (k = -1; k < 5; k++) {          /* k columns from its base: the outline first, one pixel larger all round */
+        int half = 4 - k > 4 ? 4 : 4 - k, column = left ? x + 3 - k : x + k;
+        fill((float)column, (float)(y - half), 1, (float)(2 * half + 1), 8, 16, 24);
+    }
+    for (k = 0; k < 4; k++)
+        fill((float)(left ? x + 3 - k : x + k), (float)(y - 3 + k), 1, (float)(7 - 2 * k), 255, 255, 231);
+}
+
+/* Draw the menu over the finished picture, in the game's own boxes and letters: the name of the page, the entries, and
+ * a line under them. It has its own scale: the largest whole number at which it fits the window, whatever the
+ * picture's mode. On a small screen as many entries as fit are shown, and the list goes along with the chosen one. In a
+ * window too small for the game's typeface it falls back to the 5 x 7 dots. */
 static void draw_menu(void)
 {
-    char info[INFO_LINES][INFO_BYTES], buffer[32];
-    int items[ITEM_KINDS], count = menu_items(items), lines = menu_info(info);
-    int out_w = 0, out_h = 0, attempt, game = 0, shown, pitch = 0, info_pitch = 0, title = 0, w = 0, h = 0, scale = 1, x, y, i, k, row_y, tall;
-    const char *heading = ui_text("Options", "Options", "Optionen", "Opzioni", "Opciones");
+    enum { W = 304, PITCH = 16, LINE = 24, GAP = 2, LEAST = 5 };
+    char buffer[32];
+    int items[ITEM_KINDS], count = menu_items(items);
+    int out_w = 0, out_h = 0, shown, room, h, scale, x, y, i, k, row_y, tall, wide;
+    const char *heading = ui_text("Options", "Options", "Optionen", "Opzioni", "Opciones"), *line, *button;
+    static unsigned blink;
 
     SDL_GetRenderOutputSize(renderer, &out_w, &out_h);
     SDL_SetRenderLogicalPresentation(renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
     logical_w = logical_h = 0;
-    for (attempt = 0; attempt < 2; attempt++) {
-        block_text = attempt;
-        game = text_game();
-        pitch = game ? 15 : 11;
-        info_pitch = game ? 14 : 9;
-        title = game ? 21 : 14;
-        w = game ? 272 : 244;
-        h = 5 + title + count * pitch + 6 + lines * info_pitch + 4;
-        scale = out_w / (w + 8) < out_h / (h + 8) ? out_w / (w + 8) : out_h / (h + 8);
-        if (scale >= 1 || !game)
-            break;
-    }
-    if (scale < 1)
-        scale = 1;
+    /* the largest scale that leaves room for ten entries (240 rows, the handhelds' canvas), or for a few in a low window */
+    for (scale = out_w / (W + 8) > 0 ? out_w / (W + 8) : 1; scale > 1 && out_h / scale < 2 * (LINE + GAP) + 8 + 10 * PITCH + 4; scale--)
+        ;
+    room = (out_h / scale - 2 * (LINE + GAP) - 8 - 4) / PITCH;
+    block_text = out_w < W + 4 || room < LEAST;
+    shown = room < 1 ? 1 : room < count ? room : count;
+    text_columns = text_game();
     if (menu_row >= count)
         menu_row = count - 1;
-    shown = count;
-    if (canvas_w && !classic && game && scale < 2 && out_w / (w + 8) >= 2) {
-        /* the canvas (a small screen, 640x480 on the GA36): the menu at twice the size, readable, with as many
-         * entries as fit; the list scrolls with the chosen one */
-        int rows = (out_h / 2 - 8 - (5 + title + 6 + lines * info_pitch + 4)) / pitch;
-        if (rows >= 5 && rows < count) {
-            shown = rows;
-            scale = 2;
-            h = 5 + title + shown * pitch + 6 + lines * info_pitch + 4;
-        }
-    }
     if (menu_row < menu_first)
         menu_first = menu_row;
     if (menu_row >= menu_first + shown)
@@ -2626,81 +2559,66 @@ static void draw_menu(void)
     if (menu_first < 0)
         menu_first = 0;
     tall = text_height();
-    x = (out_w / scale - w) / 2;
-    y = (out_h / scale - h) / 2;
+    h = shown * PITCH + 8;
+    x = (out_w / scale - W) / 2;
+    y = (out_h / scale - (h + 2 * (LINE + GAP))) / 2;
     SDL_SetRenderScale(renderer, (float)scale, (float)scale);
 
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 120);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 96);
     SDL_RenderFillRect(renderer, NULL);
-    fill((float)x - 3, (float)y - 3, (float)w + 6, (float)h + 6, 96, 58, 16);
-    fill((float)x - 2, (float)y - 2, (float)w + 4, (float)h + 4, 232, 168, 56);
-    fill((float)x - 1, (float)y - 1, (float)w + 2, (float)h + 2, 255, 226, 138);
-    for (i = 0; i < h; i++) {
-        int t = i * 255 / (h - 1);
-        fill((float)x, (float)(y + i), (float)w, 1, 16 - t * 8 / 255, 50 - t * 26 / 255, 60 - t * 28 / 255);
-    }
-    for (i = 3; i < h; i += 7)
-        for (k = 3 + (i * 5) % 11; k < w; k += 13) {
-            int light = (k * 31 + i * 17) % 5;
-            fill((float)(x + k), (float)(y + i), 1, 1, 30 + light * 8, 74 + light * 9, 84 + light * 9);
-        }
-    jewel(x - 2, y - 2, 3, 232, 168, 56); jewel(x + w + 1, y - 2, 3, 232, 168, 56);
-    jewel(x - 2, y + h + 1, 3, 232, 168, 56); jewel(x + w + 1, y + h + 1, 3, 232, 168, 56);
-    jewel(x + w / 2, y - 2, 3, 92, 214, 226); jewel(x + w / 2, y + h + 1, 3, 92, 214, 226);
 
-    draw_text(heading, -1, x + (w - text_width(heading, -1)) / 2, y + 5 + (title - 4 - tall) / 2, 255, 214, 110, 255);
-    fill((float)x + 8, (float)(y + 5 + title - 3), (float)w - 16, 1, 170, 118, 40);
-    row_y = y + 5 + title;
+    game_box((float)x, (float)y, (float)(text_width(heading, -1) + 16), LINE, 255);
+    draw_text(heading, -1, x + 8, y + (LINE - tall) / 2, 255, 198, 99, 255);
+    y += LINE + GAP;
+    game_box((float)x, (float)y, W, (float)h, 255);
+    row_y = y + 4;
     for (i = menu_first; i < menu_first + shown; i++) {
         const char *value = item_value(items[i], buffer, sizeof buffer);
-        int top = row_y + (i - menu_first) * pitch, text_y = top + (pitch - tall) / 2, chosen = i == menu_row, wide, value_x;
-        if (chosen) {
-            fill((float)x + 4, (float)top, (float)w - 8, (float)pitch, 150, 98, 26);
-            fill((float)x + 4, (float)top, (float)w - 8, 1, 232, 168, 56);
-        }
-        if (items[i] == ITEM_QUIT && menu_quit_armed)
-            draw_text(item_label(items[i]), -1, x + 10, text_y, 255, 150, 150, 255);
-        else
-            draw_text(item_label(items[i]), -1, x + 10, text_y, chosen ? 255 : 226, chosen ? 255 : 236, chosen ? 255 : 230, 255);
+        int top = row_y + (i - menu_first) * PITCH, text_y = top + (PITCH - tall) / 2, chosen = i == menu_row, value_x;
+        int r = chosen ? 255 : 173, g = chosen ? 255 : 206, b = chosen ? 231 : 206;
+        if (chosen)
+            menu_arrow(x + 9 + (blink / 16 & 1), top + PITCH / 2, 0);
+        draw_text(item_label(items[i]), -1, x + 20, text_y, r, g, b, 255);
         menu_shape.items[i] = items[i];
         menu_shape.middle[i] = menu_shape.reach[i] = 0;
         if (!value)
             continue;
         wide = text_width(value, -1);
-        value_x = x + w - 20 - wide;
-        draw_text(value, -1, value_x, text_y, 255, 226, 138, 255);
-        for (k = 0; k < 4; k++) {       /* the arrows at both sides of the value */
-            int shade = chosen ? 255 : 150;
-            fill((float)(value_x - 10 + k), (float)(top + pitch / 2 - k), 1, (float)(2 * k + 1), shade, shade * 226 / 255, shade * 138 / 255);
-            fill((float)(x + w - 14 + k), (float)(top + pitch / 2 - 3 + k), 1, (float)(7 - 2 * k), shade, shade * 226 / 255, shade * 138 / 255);
+        value_x = x + W - 22 - wide;
+        draw_text(value, -1, value_x, text_y, chosen ? 255 : 173, chosen ? 198 : 206, chosen ? 99 : 206, 255);
+        if (chosen) {
+            menu_arrow(value_x - 8, top + PITCH / 2, 1);
+            menu_arrow(x + W - 18, top + PITCH / 2, 0);
         }
         menu_shape.middle[i] = value_x + wide / 2;
         menu_shape.reach[i] = value_x - 22;
     }
-    for (k = 0; k < 4 && shown < count; k++) {         /* more entries above, below: small arrows at the right */
-        int up = menu_first > 0, down = menu_first + shown < count, ax = x + w - 7;
-        if (up)
-            fill((float)(ax - k), (float)(row_y - 10 + k), (float)(2 * k + 1), 1, 255, 226, 138);
-        if (down)
-            fill((float)(ax - k), (float)(row_y + shown * pitch + 4 - k), (float)(2 * k + 1), 1, 255, 226, 138);
+    for (k = 0; k < 4 && shown < count; k++) {          /* more entries above, below: on the frame, at the right */
+        if (menu_first > 0)
+            fill((float)(x + W - 12 - k), (float)(y + k), (float)(2 * k + 1), 1, 255, 255, 231);
+        if (menu_first + shown < count)
+            fill((float)(x + W - 12 - k), (float)(y + h - 1 - k), (float)(2 * k + 1), 1, 255, 255, 231);
     }
-    row_y += shown * pitch + 6;
-    fill((float)x + 8, (float)(row_y - 3), (float)w - 16, 1, 170, 118, 40);
-    for (i = 0; i < lines; i++) {
-        int warn = i == 0 && menu_online;
-        draw_text(info[i], text_fit(info[i], w - 20), x + 10, row_y + i * info_pitch + (info_pitch - tall) / 2 + (game ? 1 : 0),
-                  warn ? 255 : 150, warn ? 190 : 196, warn ? 120 : 204, 255);
-    }
+    y += h + GAP;
+    line = menu_line(items[menu_row]);
+    game_box((float)x, (float)y, W, LINE, 255);
+    draw_text(line, text_fit(line, W - 40), x + 8, y + (LINE - tall) / 2, 255, 255, 231, 255);
+    button = pad_icons() ? pad_name(pad_buttons[0]) : NULL;
+    if (button)
+        draw_text(button, -1, x + W - 8 - text_width(button, -1), y + (LINE - tall) / 2, 255, 255, 231, 255);
+    blink++;
+
     menu_shape.scale = scale;
     menu_shape.x = x;
-    menu_shape.w = w;
-    menu_shape.rows_y = y + 5 + title;
-    menu_shape.pitch = pitch;
+    menu_shape.w = W;
+    menu_shape.rows_y = row_y;
+    menu_shape.pitch = PITCH;
     menu_shape.count = shown;
     menu_shape.first = menu_first;
     SDL_SetRenderScale(renderer, 1.0f, 1.0f);
     block_text = 0;
+    text_columns = 0;
 }
 
 static void test_report(void)

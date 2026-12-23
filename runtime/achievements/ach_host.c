@@ -46,6 +46,7 @@
  * A run whose input is scripted or that has no window (SS_INPUT, SS_INPUT_FILE, SS_FRAMES) is a test: the
  * account's set is evaluated and shown, and nothing is submitted.
  */
+#include "shiningsource/language_file.h"
 #include "ach_host.h"
 #include "record.h"
 #include "ra_client.h"
@@ -80,6 +81,13 @@ static const uint8_t *ewram_at, *iwram_at;     /* ss_ach_set_memory; NULL: the c
 static const char *say(const char *english, const char *spanish_text)
 {
     return spanish ? spanish_text : english;
+}
+
+/* A notice is read inside the game: in the game's language, whichever of its five was chosen (SS_LANG, in Spanish, first). */
+static const char *note(const char *en, const char *fr, const char *de, const char *it, const char *es)
+{
+    enum ss_game_language language = spanish ? SS_LANG_ES : ss_game_language_preference();
+    return ss_language_text(language == SS_LANG_UNCHOSEN ? SS_LANG_EN : language, en, fr, de, it, es);
 }
 
 static FILE *open_path(const char *path, const char *mode)
@@ -294,7 +302,7 @@ static void account_notices(void)
         snprintf(title, sizeof title, "%s", notice);
         title[strcspn(title, "\n")] = 0;
         if (!local_notified(KhRaNoticeId(ra)))
-            ss_plat_notice(say("ACHIEVEMENT UNLOCKED", "LOGRO DESBLOQUEADO"), title, 0, icon_pixels, info ? icon_of_badge(info->badge_name) : 0);
+            ss_plat_notice(note("Achievement unlocked", "Succès débloqué", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado"), title, 0, icon_pixels, info ? icon_of_badge(info->badge_name) : 0);
         fprintf(stderr, "achievements: unlocked \"%s\" (%u)\n", title, (unsigned)KhRaNoticeId(ra));
     }
 }
@@ -343,7 +351,7 @@ static void local_unlock(struct local_entry *entry)
 #endif
     entry->notice_frame = frames;
     size = icon_of_badge(entry->badge);
-    ss_plat_notice(rebel_run ? say("REBEL ACHIEVEMENT", "LOGRO REBELDE") : say("ACHIEVEMENT UNLOCKED", "LOGRO DESBLOQUEADO"),
+    ss_plat_notice(rebel_run ? note("Rebel achievement", "Succès rebelle", "Rebellen-Erfolg", "Obiettivo ribelle", "Logro rebelde") : note("Achievement unlocked", "Succès débloqué", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado"),
                    entry->title, rebel_run, icon_pixels, size);
     status_update(1);
 }
@@ -612,29 +620,29 @@ static void announce(void)
         return;
     announced = 1;
     if (rebel_run) {
-        heading = say("REBEL MODE ACTIVATED", "MODO REBELDE ACTIVADO");
-        snprintf(line, sizeof line, say("Rebel achievements %u/%u", "Logros rebeldes %u/%u"), local_earned, local_total);
+        heading = note("Rebel mode", "Mode rebelle", "Rebellenmodus", "Modalità ribelle", "Modo rebelde");
+        snprintf(line, sizeof line, note("Rebel achievements %u/%u", "Succès rebelles %u/%u", "Rebellen-Erfolge %u/%u", "Obiettivi ribelli %u/%u", "Logros rebeldes %u/%u"), local_earned, local_total);
     } else if (account_sync_enabled()) {
         rc_client_user_game_summary_t summary;
-        heading = say("ONLINE MODE ACTIVATED", "MODO EN LINEA ACTIVADO");
+        heading = note("Achievements online", "Succès en ligne", "Erfolge online", "Obiettivi in linea", "Logros en línea");
         rc_client_get_user_game_summary(KhRaClient(ra), &summary);
         snprintf(line, sizeof line, "RetroAchievements: %s  %u/%u", rc_client_get_user_info(KhRaClient(ra))->display_name,
                  (unsigned)summary.num_unlocked_achievements, (unsigned)summary.num_core_achievements);
     } else {
         /* This includes signed-in spectator sessions: the game keeps progress locally. */
-        heading = say("LOCAL MODE ACTIVATED", "MODO LOCAL ACTIVADO");
+        heading = note("Achievements", "Succès", "Erfolge", "Obiettivi", "Logros");
         if (ra && KhRaError(ra) && KhRaStatus(ra)[0])
             fprintf(stderr, "achievements: %s\n", KhRaStatus(ra));
 #ifdef SS_RA_HANDHELD
         if (ra && KhRaUser(ra)[0] && KhRaEnabled(ra) && submitting) {
             /* linked, no connection now: unlocks are queued and sent at the next start with internet */
-            heading = say("OFFLINE MODE", "MODO SIN CONEXION");
-            snprintf(line, sizeof line, "%s", say("Sent when online", "Se envian al tener internet"));
+            heading = note("No connection", "Sans connexion", "Keine Verbindung", "Nessuna connessione", "Sin conexión");
+            snprintf(line, sizeof line, "%s", note("Sent when online", "Envoi une fois en ligne", "Werden online gesendet", "Invio quando in linea", "Se envían al conectarse"));
         } else {
-            snprintf(line, sizeof line, "%s", say("Achievements stay on this console", "Los logros se guardan en esta consola"));
+            snprintf(line, sizeof line, "%s", note("Kept on this console", "Gardés sur cette console", "Bleiben auf dieser Konsole", "Restano su questa console", "Se guardan en esta consola"));
         }
 #else
-        snprintf(line, sizeof line, "%s", say("Achievements stay on this PC", "Los logros se guardan en este PC"));
+        snprintf(line, sizeof line, "%s", note("Kept on this PC", "Gardés sur ce PC", "Bleiben auf diesem PC", "Restano su questo PC", "Se guardan en este PC"));
 #endif
     }
     if (mode_notice_due(!rebel_run && account_sync_enabled()))
@@ -671,7 +679,7 @@ void ss_ach_frame(int run_flags)
     }
     if (test_notice && frames == 120) {
         const char *png = getenv("SS_RA_TEST_ICON");
-        ss_plat_notice((run_flags & SS_RUN_REBEL) ? say("REBEL ACHIEVEMENT", "LOGRO REBELDE") : say("ACHIEVEMENT UNLOCKED", "LOGRO DESBLOQUEADO"),
+        ss_plat_notice((run_flags & SS_RUN_REBEL) ? note("Rebel achievement", "Succès rebelle", "Rebellen-Erfolg", "Obiettivo ribelle", "Logro rebelde") : note("Achievement unlocked", "Succès débloqué", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado"),
                        test_notice, run_flags & SS_RUN_REBEL, icon_pixels,
                        png ? icon_from_surface(SDL_LoadPNG(png)) : 0);
     }
@@ -683,8 +691,8 @@ void ss_ach_frame(int run_flags)
     }
     if (rebel_run && ((run_flags & SS_RUN_ONLINE) != 0) != was_online) {    /* cheats stop while online and come back after */
         was_online = (run_flags & SS_RUN_ONLINE) != 0;
-        ss_plat_notice(say("REBEL MODE", "MODO REBELDE"),
-                       was_online ? say("CHEATS PAUSED WHILE ONLINE", "TRUCOS EN PAUSA EN LINEA") : say("CHEATS ON AGAIN", "TRUCOS ACTIVOS DE NUEVO"), 1, NULL, 0);
+        ss_plat_notice(note("Rebel mode", "Mode rebelle", "Rebellenmodus", "Modalità ribelle", "Modo rebelde"),
+                       was_online ? note("Cheats wait while online", "Triches en pause en ligne", "Cheats ruhen online", "Trucchi fermi in linea", "Trucos en pausa en línea") : note("Cheats on again", "Triches de nouveau actives", "Cheats wieder aktiv", "Trucchi di nuovo attivi", "Trucos activos de nuevo"), 1, NULL, 0);
     }
     if (active) {
         if (ra)
