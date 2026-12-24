@@ -1697,6 +1697,12 @@ static void game_box(float x, float y, float w, float h, int alpha)
     }
 }
 
+/* Rows of the notice whose turn it is: the heading and one or two lines, in their box. */
+static int notice_box_rows(void)
+{
+    return (notices[0].detail[0] ? 3 : 2) * text_height() + 12;
+}
+
 /* Draw the notice whose turn it is, centred at the top of the picture: `width` columns from (left, top). */
 static void draw_notice(int left, int top, int width)
 {
@@ -1751,7 +1757,7 @@ static void draw_notice(int left, int top, int width)
     if (notice_age >= frames - NOTICE_FADE)
         alpha = 255 * (frames - notice_age) / NOTICE_FADE;
     x = left + (width - wide - icon) / 2 + icon;
-    box = (SDL_FRect){ (float)(x - 6 - icon), (float)top + 2, (float)(wide + 12 + icon), (float)((lines + 1) * tall + 12) };
+    box = (SDL_FRect){ (float)(x - 6 - icon), (float)top + 2, (float)(wide + 12 + icon), (float)notice_box_rows() };
     game_box(box.x, box.y, box.w, box.h, alpha);
     draw_text(notice->heading, heading, x + (wide - heading_wide) / 2, top + 7, 255, notice->rebel ? 173 : 198,
               notice->rebel ? 173 : 99, alpha);
@@ -1759,7 +1765,7 @@ static void draw_notice(int left, int top, int width)
         draw_text(line[i], shown[i], x + (wide - shown_wide[i]) / 2, top + 7 + (i + 1) * tall, 255, 255, 231, alpha);
     text_columns = 0;
     if (notice_texture) {
-        box = (SDL_FRect){ (float)(x - icon), (float)(top + 2 + ((lines + 1) * tall + 12 - NOTICE_ICON) / 2), NOTICE_ICON, NOTICE_ICON };
+        box = (SDL_FRect){ (float)(x - icon), (float)(top + 2 + (notice_box_rows() - NOTICE_ICON) / 2), NOTICE_ICON, NOTICE_ICON };
         SDL_SetTextureAlphaMod(notice_texture, (Uint8)alpha);
         SDL_RenderTexture(renderer, notice_texture, NULL, &box);
         box.x -= 1; box.y -= 1; box.w += 2; box.h += 2;
@@ -3784,7 +3790,7 @@ static int fb_compose_band(const uint32_t *pixels, int width, int height)
     if (scale < 1 || canvas_w != logical_w || canvas_h != logical_h || texture_remade)
         return 0;
     if (notice_count)
-        clip.h = 2 * text_height() + 16;        /* the panel and its shadow (draw_notice) */
+        clip.h = notice_box_rows() + 4;         /* the panel, two rows down, and its shadow (draw_notice) */
     if (hud_have) {
         int bottom = (canvas_h - height) / 2 + (SS_HUD_ROWS * hud_scale(canvas_w, scale) + scale - 1) / scale;
         if (bottom > clip.h)
