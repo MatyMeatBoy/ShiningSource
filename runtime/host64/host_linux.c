@@ -379,6 +379,9 @@ static void b_exit(int code)
         extern void ss_fb_close(void) __attribute__((weak));
         if (ss_fb_close)
             ss_fb_close();
+        extern int ss_fb_quit_asked(void) __attribute__((weak));
+        if (ss_fb_quit_asked && ss_fb_quit_asked())
+            exit(0);                                    /* asked to leave meanwhile: no new start */
         fflush(NULL);
         execv("/proc/self/exe", restart_args);
         perror("Could not restart ShiningSource");

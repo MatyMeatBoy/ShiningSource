@@ -1,6 +1,6 @@
 /* The panel given back in order (runtime/plat/fbdev_linux.c), against a pretended DRM card: no mode set while a flip
  * is pending, the leaving signals blocked while the menu comes back, buffers freed last, one closer only.
- * cc -O1 -g -Iruntime/include -o /tmp/t tools/tests/test_fbdev_close.c -lpthread && for w in exit term hung crash threadcrash restart; do /tmp/t $w; done */
+ * cc -O1 -g -Iruntime/include -o /tmp/t tools/tests/test_fbdev_close.c -lpthread && for w in exit term hung late pipe crash threadcrash restart; do /tmp/t $w; done */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -119,14 +119,17 @@ int main(int argc, char **argv)
             if (!strcmp(how, "restart")) { ss_fb_close(); sigset_t m; pthread_sigmask(SIG_BLOCK, NULL, &m); _exit(sigismember(&m, SIGTERM) ? 98 : 0); }
             if (!strcmp(how, "term")) { pthread_create(&t, NULL, noise, &me); for (;;) { frames(1); if (ss_fb_quit_asked()) exit(0); } }
             if (!strcmp(how, "hung")) { raise(SIGTERM); raise(SIGTERM); if (round & 1) { frames(1); pthread_mutex_lock(&kms_lock); } for (;;) sleep(1); }
+            if (!strcmp(how, "late")) { raise(SIGTERM); frames(1); usleep(1940000 + round * 12000); exit(0); }     /* the game answers as the guard acts */
+            if (!strcmp(how, "pipe")) { int p[2]; pipe(p); close(p[0]); dup2(p[1], 2); setvbuf(stderr, NULL, _IONBF, 0); raise(SIGTERM); fprintf(stderr, "leaving\n"); exit(0); }
             if (!strcmp(how, "crash")) { if (round & 1) pthread_mutex_lock(&kms_lock); frames(round & 1 ? 0 : 1); *(volatile int *)8 = 1; }
             if (!strcmp(how, "threadcrash")) { frames(1); pthread_kill(kms_thread, SIGSEGV); for (;;) frames(1); }
             _exit(97);
         }
         waitpid(child, &status, 0);
         int crash = strstr(how, "crash") != NULL, hung = !strcmp(how, "hung");
-        int ended = crash ? WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV : WIFEXITED(status) && WEXITSTATUS(status) == (hung ? 143 : 0);
-        if (seen->bad || seen->menu != 1 || !ended || (!crash && !hung && (seen->freed != 6 || seen->closed != 1))) {
+        int late = !strcmp(how, "late") && WIFEXITED(status) && WEXITSTATUS(status) == 143;
+        int ended = late ? 1 : crash ? WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV : WIFEXITED(status) && WEXITSTATUS(status) == (hung ? 143 : 0);
+        if (seen->bad || seen->menu != 1 || !ended || (!crash && !hung && !late && (seen->freed != 6 || seen->closed != 1))) {
             failures++;
             printf("%s %d: status %x, menu %d, freed %d, closed %d, %s\n", how, round, status, seen->menu, seen->freed, seen->closed, seen->why);
         }

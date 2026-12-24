@@ -111,8 +111,8 @@ static void leave_signals(sigset_t *set)
 /* For the host's crash report (runtime/android32/host.c), which owns the fault signals: async-signal-safe. */
 void ss_fb_console_restore(void)
 {
-    console_restore();
     kms_crash_close();
+    console_restore();                  /* (after the panel: text mode may touch it) */
 }
 
 static void fatal_signal(int sig)
@@ -189,10 +189,11 @@ static int kms_flip(int buffer)
     flip.fb_id = kms_buf[buffer].fb;
     flip.flags = DRM_MODE_PAGE_FLIP_EVENT;
     flip.user_data = (uint64_t)buffer;
-    if (ioctl(kms_fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) != 0)
-        return 0;
-    __atomic_add_fetch(&kms_flying, 1, __ATOMIC_SEQ_CST);
-    return 1;
+    __atomic_add_fetch(&kms_flying, 1, __ATOMIC_SEQ_CST);      /* (counted before: a crash may come in between) */
+    if (ioctl(kms_fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == 0)
+        return 1;
+    __atomic_sub_fetch(&kms_flying, 1, __ATOMIC_SEQ_CST);
+    return 0;
 }
 
 static int kms_events(int ms, uint64_t *when);
@@ -416,15 +417,18 @@ static void kms_release(int restored)
 }
 
 /* From the panel's thread, when the game cannot close: it crashed, or did not answer the signal. The lock is kept,
- * so the game draws no more. The process ends right after: the kernel frees the buffers. */
-static void kms_close_here(void)
+ * so the game draws no more. The process ends right after: the kernel frees the buffers. 0: another thread is
+ * closing already. */
+static int kms_close_here(void)
 {
     if (__atomic_exchange_n(&kms_leaving, 1, __ATOMIC_SEQ_CST))
-        return;
+        return 0;
     for (int i = 0; i < 50 && pthread_mutex_trylock(&kms_lock) != 0; i++)
         nap(10);
     kms_restore();
+    console_restore();
     __atomic_store_n(&kms_closed, 1, __ATOMIC_SEQ_CST);
+    return 1;
 }
 
 static int kms_guards(void) { return kms_on || kms_closed; }
@@ -454,11 +458,8 @@ static void kms_guard(void)
     }
     if (fb_signal && !asked)
         asked = clock_ns();
-    if (asked && clock_ns() - asked > 2000000000u && !__atomic_load_n(&kms_leaving, __ATOMIC_SEQ_CST)) {
-        console_restore();
-        kms_close_here();
+    if (asked && clock_ns() - asked > 2000000000u && kms_close_here())
         _exit(128 + fb_signal);
-    }
 }
 
 /* The lock for the panel's thread: whoever holds it may have crashed or be stuck. */
@@ -1127,7 +1128,9 @@ ready:
 
 int ss_fb_open(void)
 {
-    int opened = fb_open();
+    int opened;
+    signal(SIGPIPE, SIG_IGN);           /* the log's reader may end first: a line must not end the game with the panel taken */
+    opened = fb_open();
     open_unmask();
     return opened;
 }
@@ -1468,8 +1471,8 @@ void ss_fb_close(void)
     fprintf(stderr, "fbdev: %lu frames presented: %lu by the direct path (%lu with the canvas decor redrawn, %lu with a band over them), %lu composed\n",
             fb_presented, fb_fast, fb_canvas_full, fb_bands, fb_generic);
     if (kms_on) {
-        console_restore();
         kms_close();
+        console_restore();
         fb_map = NULL;
         return;
     }
