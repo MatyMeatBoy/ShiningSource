@@ -1982,8 +1982,9 @@ static int notice_patches(struct ss_fb_patch *patch)
     const int scale_x = ss_fb_width() / canvas_w, scale_y = ss_fb_height() / canvas_h, scale = scale_x < scale_y ? scale_x : scale_y;
     const struct notice *notice = &notices[0];
     const struct notice_layout *l = &notice_sheet.layout;
+    static unsigned failed;             /* this notice could not be kept: not tried again every frame */
     unsigned alpha;
-    if (scale < 1 || texture_remade)
+    if (scale < 1 || texture_remade || failed == notice_serial)
         return 0;
     /* (drawn buttons have halves of a pixel: not at the canvas's size) */
     if (strstr(notice->heading, "\xEE\x80") || strstr(notice->text, "\xEE\x80") || strstr(notice->detail, "\xEE\x80"))
@@ -1994,8 +1995,10 @@ static int notice_patches(struct ss_fb_patch *patch)
             notice_sheet.icon_drawn = 0;
         notice_sheet.serial = 0;
         notice_place(&notice_sheet.layout, canvas_w);
-        if (!notice_draw_sheet(scale))
+        if (!notice_draw_sheet(scale)) {
+            failed = notice_serial;
             return 0;
+        }
         notice_sheet.serial = notice_serial;
         notice_sheet.width = canvas_w;
         notice_sheet.scale = scale;
@@ -2398,11 +2401,8 @@ void toggle_stash_hotkey(void)
     ss_qol_set_stash(option_qol_stash);
     settings_changed |= 1u << SET_STASH;
     save_settings();
-    if (notice_count > 0 && notices[0].icon == NULL) {
-        notice_age = 0;
-        notice_count = 0;
-        notice_serial++;
-    }
+    if (notice_count > 0 && notices[0].icon == NULL)
+        notice_next(0);                 /* its turn ends now; the ones that wait behind it (achievements) stay */
     ss_plat_notice(ui_text("Shared storage", "Coffre partagé", "Geteiltes Lager", "Deposito condiviso", "Almacén compartido"),
                    option_qol_stash ? ui_text("ON (Shared)", "ACTIVÉ (Partagé)", "EIN (Geteilt)", "ATTIVO (Condiviso)", "ACTIVADO (Compartido)")
                                     : ui_text("OFF (Personal)", "DÉSACTIVÉ (Personnel)", "AUS (Persönlich)", "SPENTO (Personale)", "DESACTIVADO (Personal)"),
