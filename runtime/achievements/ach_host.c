@@ -38,6 +38,7 @@
  *   SS_RA_TEST_NOTICE=text   tests: show this as an unlocked achievement two seconds into the run, with the
  *                            image SS_RA_TEST_ICON (a PNG file) if given. #72483: that achievement of the set, as
  *                            its unlock would show it (nothing is recorded).
+ *   SS_RA_TEST_NOTICE_FRAME=n tests: show it at frame n instead of 120 (the game sets its language after that).
  *   SS_RA_TEST_SERVER=dir    tests: no connection; every request is answered at once from <dir>/<request>.json
  *                            (login2, achievementsets, startsession, awardachievement, unlocks, ping; an image
  *                            from <dir>/badge.png) and noted in <dir>/requests.log. While <dir>/offline exists every
@@ -691,12 +692,16 @@ static void test_peek(const char *list)
 void ss_ach_frame(int run_flags)
 {
     static const char *test_notice, *peek;
+    static unsigned test_notice_frame = 120;
     frames++;
     if (frames == 1) {
+        const char *at = getenv("SS_RA_TEST_NOTICE_FRAME");
         test_notice = getenv("SS_RA_TEST_NOTICE");
+        if (at && atoi(at) > 0)
+            test_notice_frame = (unsigned)atoi(at);
         peek = getenv("SS_RA_TEST_PEEK");
     }
-    if (test_notice && frames == 120) {
+    if (test_notice && frames == test_notice_frame) {
         const char *png = getenv("SS_RA_TEST_ICON");
         struct local_entry *entry = test_notice[0] == '#' ? local_find((uint32_t)strtoul(test_notice + 1, NULL, 10)) : NULL;
         if (entry)
