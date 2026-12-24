@@ -311,7 +311,7 @@ static void open_available_pad(void)
 /* The picture's texture. Made at the start, and again when the system says the graphics device was reset (a
  * driver restart, an Android app coming back without its graphics context): every texture is gone then. The
  * others are made again where they are used: the typeface from the ROM, a notice's icon from its pixels. */
-static SDL_Texture *font_texture, *notice_texture, *field_texture, *hud_texture, *wide_texture, *canvas_texture;
+static SDL_Texture *font_texture, *notice_texture, *notice_target, *field_texture, *hud_texture, *wide_texture, *canvas_texture;
 static unsigned canvas_texture_id;      /* the decor (canvas_decor) canvas_texture holds; 0: none */
 static int wide_picture, wide_drawn_width, wide_dirty;
 static bool wide_native_menu;
@@ -345,6 +345,9 @@ static void make_textures(void)
     if (notice_texture)
         SDL_DestroyTexture(notice_texture);
     notice_texture = NULL;
+    if (notice_target)
+        SDL_DestroyTexture(notice_target);
+    notice_target = NULL;
     if (field_texture)
         SDL_DestroyTexture(field_texture);
     field_texture = NULL;
@@ -1637,6 +1640,8 @@ enum { NOTICE_FRAMES = 300, NOTICE_FADE = 20, NOTICE_QUEUE = 16, NOTICE_ICON = 2
 struct notice { char heading[48], text[96], detail[160]; int rebel, icon_size; uint32_t *icon; };    /* icon: square, ARGB, own copy */
 static struct notice notices[NOTICE_QUEUE];
 static int notice_count, notice_age;
+static unsigned notice_serial = 1;      /* changes when another notice's turn comes */
+static int notice_apart;                /* show_canvas leaves the notice out: it goes over the picture by itself */
 /* notice_texture (declared with make_textures): the icon of the notice being shown */
 
 /* The text is kept as it came (UTF-8); control characters become spaces. How it is written is decided when it is
@@ -1715,16 +1720,19 @@ static int notice_box_rows(void)
     return (notices[0].detail[0] ? 3 : 2) * text_height() + 12;
 }
 
-/* Draw the notice whose turn it is, centred at the top of the picture: `width` columns from (left, top). */
-static void draw_notice(int left, int top, int width)
+/* Where everything of the notice at hand goes at its age, from the left edge of the picture and the notice's top. */
+struct notice_layout {
+    const char *line[2];
+    int lines, heading, heading_wide, shown[2], shown_wide[2], wide, tall, rows, icon, x;
+    int frames;                         /* how long it shows */
+    int slide_at;                       /* the age at which a line slides on: the layout holds until then */
+};
+
+static void notice_place(struct notice_layout *l, int width)
 {
     const struct notice *notice = &notices[0];
-    const char *line[2];
-    int heading, heading_wide, shown[2], shown_wide[2], room, wide, tall, x, alpha = 255, icon, used, skip, i, lines, frames = NOTICE_FRAMES;
-    SDL_FRect box;
+    int room, used, skip, i;
 
-    if (!notice_count)
-        return;
     text_columns = 1;
     if (notice->icon && !notice_texture && (!notice_age || texture_remade)) {
         notice_texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STATIC, notice->icon_size, notice->icon_size);
@@ -1734,66 +1742,277 @@ static void draw_notice(int left, int top, int width)
             SDL_SetTextureScaleMode(notice_texture, SDL_SCALEMODE_LINEAR);
         }
     }
-    icon = notice_texture ? NOTICE_ICON + 4 : 0;    /* room at the left of the text */
-    room = width - 16 - icon;
-    tall = text_height();
-    lines = notice->detail[0] ? 2 : 1;
-    line[0] = notice->text;
-    line[1] = notice->detail;
-    heading = text_fit(notice->heading, room);
-    wide = heading_wide = text_width(notice->heading, heading);
-    for (i = 0; i < lines; i++) {
+    l->icon = notice_texture ? NOTICE_ICON + 4 : 0;     /* room at the left of the text */
+    room = width - 16 - l->icon;
+    l->tall = text_height();
+    l->rows = notice_box_rows();
+    l->lines = notice->detail[0] ? 2 : 1;
+    l->line[0] = notice->text;
+    l->line[1] = notice->detail;
+    l->frames = NOTICE_FRAMES;
+    l->slide_at = SDL_MAX_SINT32;
+    l->heading = text_fit(notice->heading, room);
+    l->wide = l->heading_wide = text_width(notice->heading, l->heading);
+    for (i = 0; i < l->lines; i++) {
         /* slide: a second still, then a character every six frames until the end of the line is in sight, and time to read it */
-        for (skip = 0; text_width(line[i], -1) > room; skip++) {
-            if (notice_age >= 60 + 6 * (skip + 1)) {
-                text_next(line[i], &used);
-                line[i] += used;
-            } else {
-                const char *rest = line[i];
-                for (; text_width(rest, -1) > room; skip++) {
-                    text_next(rest, &used);
-                    rest += used;
-                }
-                break;
-            }
+        const char *rest = l->line[i];
+        int gap = text_game() ? 0 : 1;  /* (the dots' column between characters, which text_width leaves out at the end) */
+        int rest_wide = text_width(rest, -1);
+        for (skip = 0; rest_wide > room; skip++) {
+            int due = 60 + 6 * (skip + 1);
+            text_next(rest, &used);
+            rest_wide -= text_width(rest, used) + gap;
+            rest += used;
+            if (notice_age >= due)
+                l->line[i] = rest;
+            else if (due < l->slide_at)
+                l->slide_at = due;
         }
-        if (150 + 6 * skip > frames)
-            frames = 150 + 6 * skip;
-        shown[i] = text_fit(line[i], room);
-        shown_wide[i] = text_width(line[i], shown[i]);
-        if (shown_wide[i] > wide)
-            wide = shown_wide[i];
+        if (150 + 6 * skip > l->frames)
+            l->frames = 150 + 6 * skip;
+        l->shown[i] = text_fit(l->line[i], room);
+        l->shown_wide[i] = text_width(l->line[i], l->shown[i]);
+        if (l->shown_wide[i] > l->wide)
+            l->wide = l->shown_wide[i];
     }
-    if (notice_age < NOTICE_FADE)
-        alpha = 255 * (notice_age + 1) / NOTICE_FADE;
-    if (notice_age >= frames - NOTICE_FADE)
-        alpha = 255 * (frames - notice_age) / NOTICE_FADE;
-    x = left + (width - wide - icon) / 2 + icon;
-    box = (SDL_FRect){ (float)(x - 6 - icon), (float)top + 2, (float)(wide + 12 + icon), (float)notice_box_rows() };
-    game_box(box.x, box.y, box.w, box.h, alpha);
-    draw_text(notice->heading, heading, x + (wide - heading_wide) / 2, top + 7, 255, notice->rebel ? 173 : 198,
-              notice->rebel ? 173 : 99, alpha);
-    for (i = 0; i < lines; i++)
-        draw_text(line[i], shown[i], x + (wide - shown_wide[i]) / 2, top + 7 + (i + 1) * tall, 255, 255, 231, alpha);
+    l->x = (width - l->wide - l->icon) / 2 + l->icon;
     text_columns = 0;
-    if (notice_texture) {
-        box = (SDL_FRect){ (float)(x - icon), (float)(top + 2 + (notice_box_rows() - NOTICE_ICON) / 2), NOTICE_ICON, NOTICE_ICON };
-        SDL_SetTextureAlphaMod(notice_texture, (Uint8)alpha);
-        SDL_RenderTexture(renderer, notice_texture, NULL, &box);
-        box.x -= 1; box.y -= 1; box.w += 2; box.h += 2;
-        SDL_SetRenderDrawColor(renderer, 8, 16, 24, (Uint8)alpha);
-        SDL_RenderRect(renderer, &box);
-    }
+}
+
+static int notice_alpha(int frames)
+{
+    if (notice_age >= frames - NOTICE_FADE)
+        return 255 * (frames - notice_age) / NOTICE_FADE;
+    return notice_age < NOTICE_FADE ? 255 * (notice_age + 1) / NOTICE_FADE : 255;
+}
+
+static void notice_text(const struct notice_layout *l, int left, int top, int alpha)
+{
+    const struct notice *notice = &notices[0];
+    int x = left + l->x, i;
+    text_columns = 1;
+    draw_text(notice->heading, l->heading, x + (l->wide - l->heading_wide) / 2, top + 7, 255, notice->rebel ? 173 : 198,
+              notice->rebel ? 173 : 99, alpha);
+    for (i = 0; i < l->lines; i++)
+        draw_text(l->line[i], l->shown[i], x + (l->wide - l->shown_wide[i]) / 2, top + 7 + (i + 1) * l->tall, 255, 255, 231, alpha);
+    text_columns = 0;
+}
+
+/* The icon in its frame, one unit wide around (x, y). */
+static void notice_picture(float x, float y, int alpha)
+{
+    SDL_FRect box = { x, y, NOTICE_ICON, NOTICE_ICON };
+    SDL_SetTextureAlphaMod(notice_texture, (Uint8)alpha);
+    SDL_RenderTexture(renderer, notice_texture, NULL, &box);
+    box.x -= 1; box.y -= 1; box.w += 2; box.h += 2;
+    SDL_SetRenderDrawColor(renderer, 8, 16, 24, (Uint8)alpha);
+    SDL_RenderRect(renderer, &box);
+}
+
+/* A frame of the notice was shown: the next one, or the next notice. */
+static void notice_next(int frames)
+{
     if (++notice_age >= frames) {
         if (notice_texture)
             SDL_DestroyTexture(notice_texture);
         notice_texture = NULL;
         free(notices[0].icon);
         notice_age = 0;
+        notice_serial++;
         notice_count--;
         memmove(&notices[0], &notices[1], (size_t)notice_count * sizeof notices[0]);
     }
 }
+
+/* Draw the notice whose turn it is, centred at the top of the picture: `width` columns from (left, top). */
+static void draw_notice(int left, int top, int width)
+{
+    struct notice_layout l;
+    int alpha;
+
+    if (!notice_count)
+        return;
+    notice_place(&l, width);
+    alpha = notice_alpha(l.frames);
+    game_box((float)(left + l.x - 6 - l.icon), (float)top + 2, (float)(l.wide + 12 + l.icon), (float)l.rows, alpha);
+    notice_text(&l, left, top, alpha);
+    if (notice_texture)
+        notice_picture((float)(left + l.x - l.icon), (float)(top + 2 + (l.rows - NOTICE_ICON) / 2), alpha);
+    notice_next(l.frames);
+}
+
+#ifdef SS_FB_HOST
+/* ---- the notice kept as a drawing ----
+ * For the framebuffer's direct path: the notice is drawn once, and again only when a line slides on, and then goes
+ * over every picture as a patch (fbdev.h). Its box and letters are kept at the canvas's size, one pixel each; the
+ * icon, which is filtered, at the screen's. */
+struct notice_layer {
+    uint32_t *under, *over, *flat;
+    uint16_t (*solid)[2];
+    size_t room, rows;
+    int w, h;
+};
+static struct {
+    unsigned serial;                    /* the notice drawn (notice_serial); 0: none */
+    int width, scale, game, icon_drawn;
+    struct notice_layout layout;
+    struct notice_layer box, icon;
+} notice_sheet;
+
+static int notice_layer_size(struct notice_layer *layer, int w, int h)
+{
+    size_t need = (size_t)w * (size_t)h;
+    if (need > layer->room || (size_t)h > layer->rows) {
+        free(layer->under);
+        free(layer->solid);
+        layer->under = malloc(need * 3 * 4);
+        layer->solid = malloc((size_t)h * sizeof layer->solid[0]);
+        layer->room = layer->under && layer->solid ? need : 0;
+        layer->rows = layer->room ? (size_t)h : 0;
+        if (!layer->room)
+            return 0;
+    }
+    layer->over = layer->under + need;
+    layer->flat = layer->over + need;
+    layer->w = w;
+    layer->h = h;
+    return 1;
+}
+
+/* The target's top left corner into `out`. The renderer leaves the colour multiplied by alpha there, as it was
+ * cleared to nothing. */
+static int notice_read(uint32_t *out, int w, int h)
+{
+    const SDL_Rect part = { 0, 0, w, h };
+    SDL_Surface *drawn = SDL_RenderReadPixels(renderer, &part);
+    int ok = drawn && drawn->format == SDL_PIXELFORMAT_ARGB8888 && drawn->w == w && drawn->h == h;
+    for (int y = 0; ok && y < h; y++) {
+        const uint32_t *in = (const uint32_t *)((const uint8_t *)drawn->pixels + (size_t)y * (size_t)drawn->pitch);
+        for (int x = 0; x < w; x++) {
+            uint32_t c = in[x], a = c >> 24, r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+            /* no channel above alpha, whatever the rounding: the patch's sums then stay within a byte */
+            out[(size_t)y * (size_t)w + (size_t)x] = a << 24 | (r < a ? r : a) << 16 | (g < a ? g : a) << 8 | (b < a ? b : a);
+        }
+    }
+    SDL_DestroySurface(drawn);
+    return ok;
+}
+
+/* The second layer over the first, and each row's longest opaque run. */
+static void notice_flatten(struct notice_layer *layer)
+{
+    for (int y = 0; y < layer->h; y++) {
+        const size_t at = (size_t)y * (size_t)layer->w;
+        int from = 0, best = 0;
+        layer->solid[y][0] = layer->solid[y][1] = 0;
+        for (int x = 0; x < layer->w; x++) {
+            uint32_t c = layer->over[at + (size_t)x];
+            c += ss_fb_part(layer->under[at + (size_t)x], 255 - (c >> 24));
+            layer->flat[at + (size_t)x] = c;
+            if (c >> 24 != 255) {
+                from = x + 1;
+            } else if (x + 1 - from > best) {
+                best = x + 1 - from;
+                layer->solid[y][0] = (uint16_t)from;
+                layer->solid[y][1] = (uint16_t)(x + 1);
+            }
+        }
+    }
+}
+
+static void notice_target_clear(void)
+{
+    SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+    SDL_RenderClear(renderer);
+}
+
+static int notice_draw_sheet(int scale)
+{
+    struct notice_layout *l = &notice_sheet.layout;
+    const int side = (NOTICE_ICON + 2) * scale, left = l->x - 6 - l->icon, w = l->wide + 12 + l->icon + 1, h = l->rows + 1;
+    int target_w = canvas_w > side ? canvas_w : side, target_h = 3 * 16 + 12 + 1 > side ? 3 * 16 + 12 + 1 : side, ok;
+    float have_w = 0, have_h = 0;
+    if (left < 0 || left + w > canvas_w || 2 + h > canvas_h || h > target_h || !notice_layer_size(&notice_sheet.box, w, h))
+        return 0;
+    if (notice_target && (!SDL_GetTextureSize(notice_target, &have_w, &have_h) || have_w < target_w || have_h < target_h)) {
+        SDL_DestroyTexture(notice_target);
+        notice_target = NULL;
+    }
+    if (!notice_target)
+        notice_target = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, target_w, target_h);
+    if (!notice_target || !SDL_SetRenderTarget(renderer, notice_target))
+        return 0;
+    SDL_SetRenderScale(renderer, 1, 1);         /* (the target's own scale) */
+    notice_target_clear();
+    game_box(0, 0, (float)(w - 1), (float)(h - 1), 255);
+    ok = notice_read(notice_sheet.box.under, w, h);
+    notice_target_clear();
+    notice_text(l, -left, -2, 255);
+    ok = ok && notice_read(notice_sheet.box.over, w, h);
+    if (ok && notice_texture) {
+        struct notice_layer *icon = &notice_sheet.icon;
+        const int x = 5, y = (l->rows - NOTICE_ICON) / 2 - 1;   /* its frame's corner, from the box's */
+        ok = notice_layer_size(icon, side, side);
+        if (ok && !notice_sheet.icon_drawn) {
+            SDL_SetRenderScale(renderer, (float)scale, (float)scale);
+            notice_target_clear();
+            notice_picture(1, 1, 255);
+            ok = notice_read(icon->over, side, side);
+            SDL_SetRenderScale(renderer, 1, 1);
+            notice_sheet.icon_drawn = ok;
+        }
+        for (int row = 0; ok && row < side; row++)              /* over the box; the letters start at its right */
+            for (int column = 0; column < side; column++)
+                icon->under[(size_t)row * (size_t)side + (size_t)column] =
+                    notice_sheet.box.under[(size_t)(y + row / scale) * (size_t)w + (size_t)(x + column / scale)];
+        if (ok)
+            notice_flatten(icon);
+    }
+    SDL_SetRenderTarget(renderer, NULL);
+    if (ok)
+        notice_flatten(&notice_sheet.box);
+    return ok;
+}
+
+/* The notice at hand as patches over the canvas: how many (the box with its letters, then the icon). 0: it is to be
+ * drawn by the renderer. The caller counts the frame (notice_next). */
+static int notice_patches(struct ss_fb_patch *patch)
+{
+    const int scale_x = ss_fb_width() / canvas_w, scale_y = ss_fb_height() / canvas_h, scale = scale_x < scale_y ? scale_x : scale_y;
+    const struct notice *notice = &notices[0];
+    const struct notice_layout *l = &notice_sheet.layout;
+    unsigned alpha;
+    if (scale < 1 || texture_remade)
+        return 0;
+    /* (drawn buttons have halves of a pixel: not at the canvas's size) */
+    if (strstr(notice->heading, "\xEE\x80") || strstr(notice->text, "\xEE\x80") || strstr(notice->detail, "\xEE\x80"))
+        return 0;
+    if (notice_sheet.serial != notice_serial || notice_sheet.width != canvas_w || notice_sheet.scale != scale
+        || notice_sheet.game != text_game() || notice_age >= l->slide_at) {
+        if (notice_sheet.serial != notice_serial || notice_sheet.scale != scale)
+            notice_sheet.icon_drawn = 0;
+        notice_sheet.serial = 0;
+        notice_place(&notice_sheet.layout, canvas_w);
+        if (!notice_draw_sheet(scale))
+            return 0;
+        notice_sheet.serial = notice_serial;
+        notice_sheet.width = canvas_w;
+        notice_sheet.scale = scale;
+        notice_sheet.game = text_game();
+    }
+    alpha = (unsigned)notice_alpha(l->frames);
+    patch[0] = (struct ss_fb_patch){ notice_sheet.box.under, notice_sheet.box.over, notice_sheet.box.flat,
+                                     (const uint16_t (*)[2])notice_sheet.box.solid, l->x - 6 - l->icon, 2,
+                                     notice_sheet.box.w, notice_sheet.box.h, scale, alpha };
+    if (!l->icon)
+        return 1;
+    patch[1] = (struct ss_fb_patch){ notice_sheet.icon.under, notice_sheet.icon.over, notice_sheet.icon.flat,
+                                     (const uint16_t (*)[2])notice_sheet.icon.solid, l->x - l->icon - 1,
+                                     2 + (l->rows - NOTICE_ICON) / 2 - 1, notice_sheet.icon.w, notice_sheet.icon.h, 1, alpha };
+    return 2;
+}
+#endif
 
 /* ---- touch screen: the console's buttons drawn over the picture ----
  * Positions are in picture units (the view is `width` x 160). On by default on Android while no controller is
@@ -2182,6 +2401,7 @@ void toggle_stash_hotkey(void)
     if (notice_count > 0 && notices[0].icon == NULL) {
         notice_age = 0;
         notice_count = 0;
+        notice_serial++;
     }
     ss_plat_notice(ui_text("Shared storage", "Coffre partagé", "Geteiltes Lager", "Deposito condiviso", "Almacén compartido"),
                    option_qol_stash ? ui_text("ON (Shared)", "ACTIVÉ (Partagé)", "EIN (Geteilt)", "ATTIVO (Condiviso)", "ACTIVADO (Compartido)")
@@ -3673,7 +3893,11 @@ static void show_canvas(int width, int height)
     }
     draw_game_texture(&source, &target);
     draw_hud(&inside, canvas_w, canvas_h);
-    draw_notice(0, draw_overlay(canvas_w, canvas_h, 0, 0, canvas_w), canvas_w);
+    {
+        int top = draw_overlay(canvas_w, canvas_h, 0, 0, canvas_w);
+        if (!notice_apart)
+            draw_notice(0, top, canvas_w);
+    }
 }
 
 /* Draw the frame in the texture (`width` columns, `height` rows), what goes over it, and the menu. Returns the
@@ -3793,15 +4017,16 @@ static uint16_t qol_buttons(const bool *state)
 static uint16_t show_picture(int width, int height);
 
 /* On the canvas a notice and the enlarged status display are over the top rows only: the renderer composes those
- * rows, as it would the whole frame, and they are written over the picture of the direct path. 0: not possible. */
-static int fb_compose_band(const uint32_t *pixels, int width, int height)
+ * rows, as it would the whole frame, and they are written over the picture of the direct path. 0: not possible.
+ * `notice`: with the notice; it is left out when it goes over the picture by itself (notice_patches). */
+static int fb_compose_band(const uint32_t *pixels, int width, int height, int notice)
 {
     const int scale_x = ss_fb_width() / canvas_w, scale_y = ss_fb_height() / canvas_h;
     const int scale = scale_x < scale_y ? scale_x : scale_y, above = (ss_fb_height() - canvas_h * scale) / 2;
     SDL_Rect frame = { 0, 0, width, height }, clip = { 0, 0, canvas_w, 0 };
     if (scale < 1 || canvas_w != logical_w || canvas_h != logical_h || texture_remade)
         return 0;
-    if (notice_count)
+    if (notice)
         clip.h = notice_box_rows() + 4;         /* the panel, two rows down, and its shadow (draw_notice) */
     if (hud_have) {
         int bottom = (canvas_h - height) / 2 + (SS_HUD_ROWS * hud_scale(canvas_w, scale) + scale - 1) / scale;
@@ -3814,7 +4039,9 @@ static int fb_compose_band(const uint32_t *pixels, int width, int height)
         SDL_UpdateTexture(texture, &frame, pixels, width * 4);
     fb_stale = 0;
     SDL_SetRenderClipRect(renderer, &clip);
+    notice_apart = !notice;
     show_picture(width, height);
+    notice_apart = 0;
     SDL_SetRenderClipRect(renderer, NULL);
     SDL_FlushRenderer(renderer);
     ss_fb_band(fb_surface->pixels, fb_surface->pitch, above + clip.h * scale);
@@ -3841,8 +4068,16 @@ static int fb_direct(const uint32_t *pixels, int width, int height)
         canvas_decor_update(width, height);
         if (!canvas_decor)
             return 0;
-        if ((notice_count || hud_have) && !fb_compose_band(pixels, width, height))
-            return 0;
+        if (notice_count || hud_have) {
+            struct ss_fb_patch patch[2];
+            int patches = notice_count ? notice_patches(patch) : 0;
+            if ((hud_have || !patches) && !fb_compose_band(pixels, width, height, notice_count && !patches))
+                return 0;
+            for (int i = 0; i < patches; i++)
+                ss_fb_patch(&patch[i]);
+            if (patches)
+                notice_next(notice_sheet.layout.frames);
+        }
         {
             const uint32_t *shown = pixels + (size_t)(canvas_rect.y - y0) * (size_t)width + (size_t)(canvas_rect.x - x0);
             const uint32_t *faded = canvas_edge_fade(shown, width, canvas_rect.w, canvas_rect.h);

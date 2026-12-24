@@ -11,6 +11,7 @@
  * "none" for none), SS_FB_SHOT=N[:M] (write the screen at presented frame N, or at every one from N to M, to shiningsource_fb.raw), SS_EVDEV,
  * SS_EVDEV_MAP and SS_INPUT_LOG (see ss_evdev_start). */
 
+#include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 #if defined(__ARM_NEON) || defined(__ARM_NEON__)
@@ -169,6 +170,118 @@ static inline void ss_fb_canvas_blit(uint8_t *base, size_t line, int format, int
     ss_fb_canvas_rows(base, line, format, scale, with_decor, decor, canvas_w, 0, canvas_h, pixels, stride, x, y, w, h);
 }
 
+/* ---- patches: a drawing kept in memory (a notice), over the canvas ----
+ * Its pixels are ARGB with the colour already multiplied by alpha (no channel above alpha), in two layers so that a
+ * fade gives what drawing both with that alpha would: `under` (the box) and `over` (the letters, the icon). `flat` is
+ * the second over the first, for when it does not fade. `solid`: per row, the columns [from, to) that are opaque in
+ * `flat`: they are copied without looking at what is under them. (x, y) is in canvas pixels; one pixel of the patch
+ * takes `zoom` x `zoom` of the screen: the canvas's scale, or 1. The patch must lie inside the canvas. */
+struct ss_fb_patch {
+    const uint32_t *under, *over, *flat;
+    const uint16_t (*solid)[2];
+    int x, y, w, h, zoom;
+    unsigned alpha;                     /* 0..255: the fade */
+};
+
+/* What is under a patch: the canvas as ss_fb_canvas_rows was given it, and over its first `composed_rows` screen rows
+ * a composed picture (`composed`: its pixel at the canvas's top left corner, `composed_pitch` pixels a row). The
+ * screen is not read: video memory is slow to read back. */
+struct ss_fb_ground {
+    const uint32_t *decor, *pixels, *composed;
+    int canvas_w, scale, stride, x, y, w, h, composed_pitch, composed_rows;
+};
+
+/* The four channels of a pixel times part/255, cut to whole numbers as SDL's software renderer does: a notice looks
+ * the same drawn by either. */
+static inline uint32_t ss_fb_part(uint32_t c, uint32_t part)
+{
+    uint32_t rb = (c & 0x00FF00FFu) * part, ag = (c >> 8 & 0x00FF00FFu) * part;
+    rb = (rb + 0x00010001u + (rb >> 8 & 0x00FF00FFu)) >> 8 & 0x00FF00FFu;
+    ag = (ag + 0x00010001u + (ag >> 8 & 0x00FF00FFu)) & 0xFF00FF00u;
+    return rb | ag;
+}
+
+/* The pixel of the canvas at (x, y). */
+static inline uint32_t ss_fb_ground_pixel(const struct ss_fb_ground *g, int x, int y)
+{
+    uint32_t c = g->decor[(size_t)y * (size_t)g->canvas_w + (size_t)x];
+    if (y >= g->y && y < g->y + g->h && x >= g->x && x < g->x + g->w)
+        c = ss_fb_over(g->pixels[(ptrdiff_t)(y - g->y) * g->stride + (x - g->x)], c);
+    return c | 0xFF000000u;
+}
+
+/* The patch into `base` (where the canvas's top left pixel goes on the screen). */
+static inline void ss_fb_patch_write(uint8_t *base, size_t line, int format, const struct ss_fb_ground *ground,
+                                     const struct ss_fb_patch *patch)
+{
+    enum { PIECE = 128 };
+    const size_t bytes = (size_t)ss_fb_format_bytes(format);
+    const int zoom = patch->zoom;
+    for (int row = 0; row < patch->h; row++) {
+        const size_t at = (size_t)row * (size_t)patch->w;
+        const int screen_y = patch->y * ground->scale + row * zoom;
+        const int composed = ground->composed && screen_y < ground->composed_rows;
+        /* over a composed picture, whose pixels are the screen's, the patch is blended at the screen's size too */
+        const int unit = composed ? 1 : zoom, repeat = zoom / unit;
+        const int solid_from = patch->alpha >= 255 ? patch->solid[row][0] : 0;
+        const int solid_to = patch->alpha >= 255 ? patch->solid[row][1] : 0;
+        uint8_t *out = base + (size_t)screen_y * line + (size_t)patch->x * (size_t)ground->scale * bytes;
+        if (solid_to > solid_from)
+            for (int k = 0; k < zoom; k++)
+                ss_fb_row(out + (size_t)k * line + (size_t)solid_from * (size_t)zoom * bytes, format,
+                          patch->flat + at + solid_from, NULL, solid_to - solid_from, zoom, 1);
+        for (int k = 0; k < repeat; k++) {
+            for (int x = 0; x < patch->w * repeat;) {
+                uint32_t under[PIECE], over[PIECE], below[PIECE], mixed[PIECE];
+                int n, end = patch->w * repeat, i;
+                if (solid_to > solid_from) {
+                    if (x >= solid_from * repeat && x < solid_to * repeat)
+                        x = solid_to * repeat;
+                    if (x < solid_from * repeat)
+                        end = solid_from * repeat;
+                    if (x >= end)
+                        continue;
+                }
+                n = end - x < PIECE ? end - x : PIECE;
+                if (composed)
+                    memcpy(below, ground->composed + (size_t)(screen_y + k) * (size_t)ground->composed_pitch
+                           + (size_t)patch->x * (size_t)ground->scale + (size_t)x, (size_t)n * 4);
+                else if (zoom == ground->scale)
+                    for (i = 0; i < n; i++)
+                        below[i] = ss_fb_ground_pixel(ground, patch->x + x + i, screen_y / ground->scale);
+                else
+                    for (i = 0; i < n; i++)
+                        below[i] = ss_fb_ground_pixel(ground, patch->x + (x + i) * zoom / ground->scale, screen_y / ground->scale);
+                if (patch->alpha >= 255) {
+                    for (i = 0; i < n; i++)
+                        under[i] = patch->flat[at + (size_t)((x + i) / repeat)];
+                    for (i = 0; i < n; i++)
+                        mixed[i] = under[i] + ss_fb_part(below[i], 255 - (under[i] >> 24));
+                } else {
+                    const uint32_t alpha = patch->alpha;
+                    if (repeat == 1) {
+                        memcpy(under, patch->under + at + x, (size_t)n * 4);
+                        memcpy(over, patch->over + at + x, (size_t)n * 4);
+                    } else {
+                        for (i = 0; i < n; i++) {
+                            under[i] = patch->under[at + (size_t)((x + i) / repeat)];
+                            over[i] = patch->over[at + (size_t)((x + i) / repeat)];
+                        }
+                    }
+                    for (i = 0; i < n; i++) {
+                        uint32_t low = ss_fb_part(under[i], alpha), high = ss_fb_part(over[i], alpha);
+                        low += ss_fb_part(below[i], 255 - (low >> 24));
+                        mixed[i] = high + ss_fb_part(low, 255 - (high >> 24));
+                    }
+                }
+                for (i = 0; i < unit; i++)
+                    ss_fb_row(out + (size_t)(k + i) * line + (size_t)x * (size_t)unit * bytes, format, mixed, NULL, n, unit, 1);
+                x += n;
+            }
+        }
+    }
+}
+
 /* ---- runtime/plat/fbdev_linux.c ---- */
 int ss_fb_open(void);                   /* SS_FBDEV: 1 when the framebuffer is in use, after the log line */
 int ss_fb_active(void);
@@ -188,6 +301,9 @@ int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsi
                          const uint32_t *pixels, int stride, int x, int y, int w, int h);
 /* The top `rows` rows of a composed frame of the panel's size, written over the next picture of the two above. */
 void ss_fb_band(const void *pixels, int pitch, int rows);
+/* A drawing over the next ss_fb_present_canvas (and over its band), at most two, the second inside the first. What it
+ * points to must stay until then. */
+void ss_fb_patch(const struct ss_fb_patch *patch);
 /* A composed XRGB8888 frame (normally the panel's size), centred. */
 void ss_fb_present_full(const void *pixels, int pitch, int w, int h);
 double ss_fb_refresh(void);             /* the panel's Hz, measured once; 0: no vsync (SS_FB_VSYNC=0 or none) */

@@ -1287,10 +1287,30 @@ void ss_fb_band(const void *pixels, int pitch, int rows)
     fb_band.rows = rows < (int)fb_var.yres ? rows : (int)fb_var.yres;
 }
 
-/* A page whose band is gone, or shorter than it was, is written whole again. */
-static int band_left(int page)
+/* Drawings that go over the next canvas (ss_fb_patch), and per page where it holds one, in the screen's pixels from
+ * the canvas's top left corner. */
+static struct ss_fb_patch fb_patch[2];
+static int fb_patches;
+static struct { int left, top, right, bottom; } fb_patched[KMS_BUFFERS];
+static unsigned long fb_patched_frames;
+
+void ss_fb_patch(const struct ss_fb_patch *patch)
 {
-    return fb_banded[page] > fb_band.rows;
+    if (fb_patches < 2)
+        fb_patch[fb_patches++] = *patch;
+}
+
+/* A page whose band is gone, or shorter than it was, or that holds a patch the next one does not cover, is written
+ * whole again. `scale`: the canvas's; 0 for a picture without one, which takes no patches. */
+static int band_left(int page, int scale)
+{
+    if (!scale)
+        fb_patches = 0;
+    return fb_banded[page] > fb_band.rows
+        || (fb_patched[page].right > fb_patched[page].left
+            && (!fb_patches || fb_patch[0].x * scale > fb_patched[page].left || fb_patch[0].y * scale > fb_patched[page].top
+                || fb_patch[0].x * scale + fb_patch[0].w * fb_patch[0].zoom < fb_patched[page].right
+                || fb_patch[0].y * scale + fb_patch[0].h * fb_patch[0].zoom < fb_patched[page].bottom));
 }
 
 static void band_write(int page)
@@ -1327,8 +1347,9 @@ int ss_fb_present_picture(const uint32_t *pixels, int width, int stride, const u
     }
     page = frame_begin();
     base = page_base(page);
-    if (band_left(page))
+    if (band_left(page, 0))
         fb_dirty |= 1u << page;
+    fb_patched[page].right = fb_patched[page].left;
     if (fb_dirty & (1u << page)) {
         clear_rect(base, 0, 0, (int)fb_var.xres, top);
         clear_rect(base, 0, top + out_h, (int)fb_var.xres, (int)fb_var.yres - top - out_h);
@@ -1371,6 +1392,30 @@ static void canvas_band(void *unused, int band)
                       canvas_job.x, canvas_job.y, canvas_job.w, canvas_job.h);
 }
 
+/* The patches over the canvas just written, whose band (if any) is still in fb_band. */
+static void patches_write(int page, int left, int top)
+{
+    struct ss_fb_ground ground = { .decor = canvas_job.decor, .pixels = canvas_job.pixels, .canvas_w = canvas_job.canvas_w,
+                                   .scale = canvas_job.scale, .stride = canvas_job.stride,
+                                   .x = canvas_job.x, .y = canvas_job.y, .w = canvas_job.w, .h = canvas_job.h };
+    fb_patched[page].right = fb_patched[page].left;
+    if (!fb_patches)
+        return;
+    if (fb_band.rows > top) {
+        ground.composed_pitch = fb_band.pitch / 4;
+        ground.composed_rows = fb_band.rows - top;
+        ground.composed = (const uint32_t *)(fb_band.pixels + (size_t)top * (size_t)fb_band.pitch) + left;
+    }
+    for (int i = 0; i < fb_patches; i++)
+        ss_fb_patch_write(canvas_job.base, canvas_job.line, fb_format, &ground, &fb_patch[i]);
+    fb_patched[page].left = fb_patch[0].x * ground.scale;
+    fb_patched[page].top = fb_patch[0].y * ground.scale;
+    fb_patched[page].right = fb_patched[page].left + fb_patch[0].w * fb_patch[0].zoom;
+    fb_patched[page].bottom = fb_patched[page].top + fb_patch[0].h * fb_patch[0].zoom;
+    fb_patches = 0;                     /* for one picture */
+    fb_patched_frames++;
+}
+
 int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsigned decor_id,
                          const uint32_t *pixels, int stride, int x, int y, int w, int h)
 {
@@ -1389,7 +1434,7 @@ int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsi
     left = ((int)fb_var.xres - canvas_w * scale) / 2;
     top = ((int)fb_var.yres - canvas_h * scale) / 2;
     page = frame_begin();
-    if (band_left(page))
+    if (band_left(page, scale))
         fb_dirty |= 1u << page;
     full = (fb_dirty >> page & 1) || !fb_canvas[page].valid || fb_canvas[page].id != decor_id
         || fb_canvas[page].canvas_w != canvas_w || fb_canvas[page].canvas_h != canvas_h || fb_canvas[page].scale != scale
@@ -1432,7 +1477,13 @@ int ss_fb_present_canvas(const uint32_t *decor, int canvas_w, int canvas_h, unsi
     fb_last_width = 0;                  /* a picture alone after this clears the screen first */
     if (full)
         fb_canvas_full++;
-    band_write(page);
+    {
+        int rows = fb_band.rows;
+        band_write(page);
+        fb_band.rows = rows;            /* the patches are blended over it */
+        patches_write(page, left, top);
+        fb_band.rows = 0;
+    }
     fb_fast++;
     frame_end(page);
     return 1;
@@ -1456,6 +1507,8 @@ void ss_fb_present_full(const void *pixels, int pitch, int w, int h)
         ss_fb_row(base + (size_t)(top + y) * fb_fix.line_length + (size_t)left * (size_t)fb_bytes, fb_format,
                   (const uint32_t *)((const uint8_t *)pixels + (size_t)y * (size_t)pitch), NULL, w, 1, 1);
     fb_banded[page] = 0;
+    fb_patches = 0;
+    fb_patched[page].right = fb_patched[page].left;
     fb_dirty |= 1u << page;             /* what was composed around the picture stays until cleared */
     fb_generic++;
     frame_end(page);
@@ -1465,8 +1518,8 @@ void ss_fb_close(void)
 {
     if (!ss_fb_active())
         return;
-    fprintf(stderr, "fbdev: %lu frames presented: %lu by the direct path (%lu with the canvas decor redrawn, %lu with a band over them), %lu composed\n",
-            fb_presented, fb_fast, fb_canvas_full, fb_bands, fb_generic);
+    fprintf(stderr, "fbdev: %lu frames presented: %lu by the direct path (%lu with the canvas decor redrawn, %lu with a band over them, %lu with a patch), %lu composed\n",
+            fb_presented, fb_fast, fb_canvas_full, fb_bands, fb_patched_frames, fb_generic);
     if (kms_on) {
         console_restore();
         kms_close();
