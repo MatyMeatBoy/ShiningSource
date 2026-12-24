@@ -194,6 +194,7 @@ double ss_fb_refresh(void);             /* the panel's Hz, measured once; 0: no 
 void ss_fb_vsync(int on);               /* 0: frames no longer wait for the refresh */
 void ss_fb_set_low_latency(int on);      /* KMS: no frame of slack while the work fits (see kms_judge) */
 void ss_fb_close(void);                 /* registered with atexit by ss_fb_open; logs the frame counts */
+int ss_fb_quit_asked(void);             /* a signal asked the program to leave: do it as from the menu */
 void ss_fb_console_restore(void);       /* text mode and cursor again (async-signal-safe, for a crash handler) */
 
 enum { SS_EVDEV_MENU = 1 << 10 };       /* the GBA buttons are bits 0..9, as KEYINPUT */

@@ -89,17 +89,44 @@ static void console_graphics(void)
     fprintf(stderr, "fbdev: no console to put in graphics mode\n");
 }
 
+/* Leaving. The kernel of the R36H (Rockchip 5.10) can lose a reference to the menu's picture when the menu is put
+ * back while a page flip is pending and a signal or the end of the process cuts it short: the screen then stays
+ * dark until a restart. So a signal that asks to leave is only noted (fb_signal): the platform sees it at its next
+ * poll and leaves as from the menu (ss_fb_quit_asked). kms_close has the order. */
+static volatile sig_atomic_t fb_signal;
+static void kms_crash_close(void);
+static int kms_guards(void);            /* 1: the panel's thread ends the program when the game does not answer */
+
+int ss_fb_quit_asked(void) { return fb_signal; }
+
+static void leave_signals(sigset_t *set)
+{
+    sigemptyset(set);
+    sigaddset(set, SIGINT);
+    sigaddset(set, SIGTERM);
+    sigaddset(set, SIGHUP);
+    sigaddset(set, SIGQUIT);
+}
+
 /* For the host's crash report (runtime/android32/host.c), which owns the fault signals: async-signal-safe. */
 void ss_fb_console_restore(void)
 {
     console_restore();
+    kms_crash_close();
 }
 
 static void fatal_signal(int sig)
 {
-    console_restore();
+    ss_fb_console_restore();
     signal(sig, SIG_DFL);
     raise(sig);
+}
+
+static void quit_signal(int sig)
+{
+    if (fb_signal && !kms_guards())
+        fatal_signal(sig);              /* asked twice and nobody else to end it */
+    fb_signal = sig;
 }
 
 /* ---- the display through DRM/KMS (preferred over /dev/fb0 when the kernel has it) ----
@@ -148,6 +175,9 @@ static uint64_t kms_returned_ns, kms_from[KMS_BUFFERS], kms_seen_ns;
 static unsigned long kms_age[KMS_AGES], kms_repeats, kms_tight_frames, kms_switches;
 static unsigned kms_work_us, kms_calm;          /* the longest work of this stretch of frames, and its length */
 static int kms_low, kms_tight;
+static int kms_flying;                          /* flips the kernel has not completed yet */
+static int kms_leaving, kms_closed;             /* one thread closes, once; and it is done */
+static volatile sig_atomic_t kms_crashed;
 static uint64_t clock_ns(void);
 static int kms_until_shown(void);
 
@@ -159,7 +189,21 @@ static int kms_flip(int buffer)
     flip.fb_id = kms_buf[buffer].fb;
     flip.flags = DRM_MODE_PAGE_FLIP_EVENT;
     flip.user_data = (uint64_t)buffer;
-    return ioctl(kms_fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) == 0;
+    if (ioctl(kms_fd, DRM_IOCTL_MODE_PAGE_FLIP, &flip) != 0)
+        return 0;
+    __atomic_add_fetch(&kms_flying, 1, __ATOMIC_SEQ_CST);
+    return 1;
+}
+
+static int kms_events(int ms, uint64_t *when);
+
+/* No mode is set over a pending flip: wait for its completion, half a second at most. Async-signal-safe. */
+static int kms_drain(void)
+{
+    uint64_t when, until = clock_ns() + 500000000u;
+    while (__atomic_load_n(&kms_flying, __ATOMIC_SEQ_CST) > 0 && clock_ns() < until)
+        kms_events(50, &when);
+    return __atomic_load_n(&kms_flying, __ATOMIC_SEQ_CST) <= 0;
 }
 
 static int kms_set(const struct drm_mode_modeinfo *mode, int buffer)
@@ -172,6 +216,8 @@ static int kms_set(const struct drm_mode_modeinfo *mode, int buffer)
     crtc.count_connectors = 1;
     crtc.mode = *mode;
     crtc.mode_valid = 1;
+    if (!kms_on)
+        kms_drain();                    /* (while opening, a measure may have given up on a flip) */
     return ioctl(kms_fd, DRM_IOCTL_MODE_SETCRTC, &crtc) == 0;
 }
 
@@ -189,7 +235,18 @@ static int kms_is_r36h(void)
 static void kms_unblank_rockchip(void)
 {
     struct fb_fix_screeninfo fix;
-    int fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    char mark[2] = "0";
+    int fd = open("/proc/sys/kernel/tainted", O_RDONLY | O_CLOEXEC);
+    if (fd >= 0) {
+        if (read(fd, mark, 1) != 1)
+            mark[0] = '0';
+        close(fd);
+    }
+    if (mark[0] != '0') {               /* after a kernel fault this call may never come back */
+        fprintf(stderr, "kms: the kernel is marked after a fault: rockchipdrmfb left alone\n");
+        return;
+    }
+    fd = open("/dev/fb0", O_RDWR | O_CLOEXEC);
     if (fd < 0)
         return;
     if (ioctl(fd, FBIOGET_FSCREENINFO, &fix) == 0 &&
@@ -241,6 +298,8 @@ static int kms_events(int ms, uint64_t *when)
         }
         at += event->length;
     }
+    if (flips)
+        __atomic_sub_fetch(&kms_flying, flips, __ATOMIC_SEQ_CST);
     return flips;
 }
 
@@ -306,14 +365,125 @@ static void kms_remember(const struct drm_mode_modeinfo *own, double wanted, con
     fclose(file);
 }
 
+static void nap(long ms)
+{
+    struct timespec t = { ms / 1000, ms % 1000 * 1000000 };
+    nanosleep(&t, NULL);
+}
+
+/* The menu's picture back, with no flip pending and the leaving signals blocked by the caller; checked. Only
+ * system calls: async-signal-safe. */
+static int kms_restore(void)
+{
+    int back_on = 0;
+    if (!kms_drain())
+        nap(100);
+    if (!kms_saved.mode_valid || !kms_saved.fb_id)
+        return 0;
+    for (int i = 0; i < 5 && !back_on; i++) {
+        struct drm_mode_crtc back = kms_saved, now;
+        back.set_connectors_ptr = (uint64_t)(uintptr_t)&kms_conn;
+        back.count_connectors = 1;
+        if (i)
+            nap(20);
+        if (ioctl(kms_fd, DRM_IOCTL_MODE_SETCRTC, &back) != 0)
+            continue;
+        memset(&now, 0, sizeof now);
+        now.crtc_id = kms_crtc;
+        back_on = ioctl(kms_fd, DRM_IOCTL_MODE_GETCRTC, &now) == 0 && now.fb_id == kms_saved.fb_id;
+    }
+    nap(40);                            /* two refreshes: the panel has left our buffers */
+    return back_on;
+}
+
+/* The buffers and the card. Ours are taken away only when the menu is on screen again. */
+static void kms_release(int restored)
+{
+    for (int i = 0; i < KMS_BUFFERS; i++) {
+        struct drm_mode_destroy_dumb gone = { kms_buf[i].handle };
+        if (kms_buf[i].map)
+            munmap(kms_buf[i].map, (size_t)kms_buf[i].size);
+        kms_buf[i].map = NULL;
+        if (!restored)
+            continue;
+        if (kms_buf[i].fb)
+            ioctl(kms_fd, DRM_IOCTL_MODE_RMFB, &kms_buf[i].fb);
+        if (kms_buf[i].handle)
+            ioctl(kms_fd, DRM_IOCTL_MODE_DESTROY_DUMB, &gone);
+    }
+    close(kms_fd);
+    kms_fd = -1;
+}
+
+/* From the panel's thread, when the game cannot close: it crashed, or did not answer the signal. The lock is kept,
+ * so the game draws no more. The process ends right after: the kernel frees the buffers. */
+static void kms_close_here(void)
+{
+    if (__atomic_exchange_n(&kms_leaving, 1, __ATOMIC_SEQ_CST))
+        return;
+    for (int i = 0; i < 50 && pthread_mutex_trylock(&kms_lock) != 0; i++)
+        nap(10);
+    kms_restore();
+    __atomic_store_n(&kms_closed, 1, __ATOMIC_SEQ_CST);
+}
+
+static int kms_guards(void) { return kms_on || kms_closed; }
+
+/* In the crash handler: the panel's thread closes, this one waits. */
+static void kms_crash_close(void)
+{
+    if (!kms_on)
+        return;
+    if (pthread_equal(pthread_self(), kms_thread)) {
+        kms_close_here();
+        return;
+    }
+    kms_crashed = 1;
+    for (int i = 0; i < 200 && !__atomic_load_n(&kms_closed, __ATOMIC_SEQ_CST); i++)
+        nap(10);
+}
+
+/* The panel's thread, each time it looks: a crash elsewhere, or a signal the game does not answer in two seconds. */
+static void kms_guard(void)
+{
+    static uint64_t asked;
+    if (kms_crashed) {
+        kms_close_here();
+        for (;;)
+            nap(1000);                          /* the crash handler ends the process */
+    }
+    if (fb_signal && !asked)
+        asked = clock_ns();
+    if (asked && clock_ns() - asked > 2000000000u && !__atomic_load_n(&kms_leaving, __ATOMIC_SEQ_CST)) {
+        console_restore();
+        kms_close_here();
+        _exit(128 + fb_signal);
+    }
+}
+
+/* The lock for the panel's thread: whoever holds it may have crashed or be stuck. */
+static void kms_lock_guarded(void)
+{
+    for (;;) {
+        struct timespec until;
+        clock_gettime(CLOCK_REALTIME, &until);
+        until.tv_nsec += 100000000;
+        if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
+        if (pthread_mutex_timedlock(&kms_lock, &until) == 0)
+            return;
+        kms_guard();
+    }
+}
+
 static void *kms_loop(void *unused)
 {
     (void)unused;
     while (kms_thread_on) {
         uint64_t when = 0;
+        kms_guard();
         if (!kms_events(100, &when))
             continue;
-        pthread_mutex_lock(&kms_lock);
+        kms_lock_guarded();
         if (kms_pending >= 0) {
             uint64_t from = kms_from[kms_pending];
             if (from && when > from) {
@@ -600,19 +770,7 @@ measured:
     return 1;
 refused:
     fprintf(stderr, "kms: %s cannot be driven (%s): the framebuffer device instead\n", path, strerror(errno));
-    if (kms_saved.mode_valid && kms_saved.fb_id) {
-        struct drm_mode_crtc back = kms_saved;
-        back.set_connectors_ptr = (uint64_t)(uintptr_t)&kms_conn;
-        back.count_connectors = 1;
-        ioctl(fd, DRM_IOCTL_MODE_SETCRTC, &back);
-    }
-    for (int i = 0; i < KMS_BUFFERS; i++)
-        if (kms_buf[i].map) {
-            munmap(kms_buf[i].map, (size_t)kms_buf[i].size);
-            kms_buf[i].map = NULL;
-        }
-    close(fd);
-    kms_fd = -1;
+    kms_release(kms_restore());
     fb_refresh_hz = -1.0;
     fb_period_ns = 0;
     return 0;
@@ -723,8 +881,17 @@ static void kms_end_frame(int page)
 
 static void kms_close(void)
 {
+    sigset_t leave, before;
     if (!kms_on)
         return;
+    if (__atomic_exchange_n(&kms_leaving, 1, __ATOMIC_SEQ_CST)) {
+        nap(3000);                              /* the panel's thread is closing and ends the process */
+        return;
+    }
+    /* The order matters (see fb_signal): the thread stops, the pending flip completes, the menu comes back with
+     * no signal able to cut it, two refreshes pass, and only then are the buffers freed. */
+    leave_signals(&leave);
+    pthread_sigmask(SIG_BLOCK, &leave, &before);
     kms_thread_on = 0;
     pthread_join(kms_thread, NULL);
     fprintf(stderr, "kms: %lu frames replaced before the panel showed them\n", kms_replaced);
@@ -745,18 +912,14 @@ static void kms_close(void)
                     "picture; low latency %s, %lu frames without slack, %lu changes\n", all, (double)sum / (double)all, p50, p95,
                     kms_repeats, kms_low ? "on" : "off", kms_tight_frames, kms_switches);
     }
-    if (kms_saved.mode_valid && kms_saved.fb_id) {
-        struct drm_mode_crtc back = kms_saved;
-        back.set_connectors_ptr = (uint64_t)(uintptr_t)&kms_conn;
-        back.count_connectors = 1;
-        ioctl(kms_fd, DRM_IOCTL_MODE_SETCRTC, &back);
+    {
+        int restored = kms_restore();
+        fprintf(stderr, "kms: closed; menu %s, flips pending %d\n", restored ? "back" : "not back", kms_flying);
+        kms_release(restored);
     }
-    for (int i = 0; i < KMS_BUFFERS; i++)
-        if (kms_buf[i].map)
-            munmap(kms_buf[i].map, (size_t)kms_buf[i].size);
-    close(kms_fd);
-    kms_fd = -1;
+    __atomic_store_n(&kms_closed, 1, __ATOMIC_SEQ_CST);
     kms_on = 0;
+    pthread_sigmask(SIG_SETMASK, &before, NULL);    /* (a soft reset starts the program again: the mask is kept) */
 }
 #else
 enum { KMS_BUFFERS = 2 };
@@ -765,6 +928,8 @@ static int kms_open(void) { return 0; }
 static int kms_begin(void) { return 0; }
 static void kms_end(int page) { (void)page; }
 static void kms_close(void) {}
+static void kms_crash_close(void) {}
+static int kms_guards(void) { return 0; }
 static struct { uint8_t *map; } kms_buf[1];
 #endif
 
@@ -777,6 +942,24 @@ static unsigned kms_mode_width(void) { return 0; }
 static unsigned kms_mode_height(void) { return 0; }
 static unsigned kms_pitch(void) { return 0; }
 #endif
+
+/* A signal while the mode changes waits until the game can leave in order; the panel's thread never takes one. */
+static sigset_t open_mask;
+static int open_masked;
+static int kms_open_quietly(void)
+{
+    sigset_t leave;
+    leave_signals(&leave);
+    open_masked = pthread_sigmask(SIG_BLOCK, &leave, &open_mask) == 0;
+    return kms_open();
+}
+
+static void open_unmask(void)
+{
+    if (open_masked)
+        pthread_sigmask(SIG_SETMASK, &open_mask, NULL);
+    open_masked = 0;
+}
 
 /* ---- the framebuffer ---- */
 static uint8_t *page_base(int page)
@@ -805,7 +988,7 @@ static int parse_mode(const char *text, unsigned *w, unsigned *h, unsigned *bpp)
     return 1;
 }
 
-int ss_fb_open(void)
+static int fb_open(void)
 {
     const char *path = getenv("SS_FBDEV"), *text;
     struct stat st;
@@ -816,7 +999,7 @@ int ss_fb_open(void)
     if (!path || !*path)
         return 0;
     text = getenv("SS_KMS");
-    if (!(text && text[0] == '0') && stat(path, &st) == 0 && !S_ISREG(st.st_mode) && kms_open()) {
+    if (!(text && text[0] == '0') && stat(path, &st) == 0 && !S_ISREG(st.st_mode) && kms_open_quietly()) {
         memset(&fb_var, 0, sizeof fb_var);
         memset(&fb_fix, 0, sizeof fb_fix);
         fb_var.xres = fb_var.xres_virtual = kms_mode_width();
@@ -935,11 +1118,18 @@ ready:
             if (sigaction(signals[i], NULL, &old) == 0 && (old.sa_flags & SA_SIGINFO ? old.sa_sigaction != NULL
                                                                                       : old.sa_handler != SIG_DFL))
                 continue;
-            signal(signals[i], fatal_signal);
+            signal(signals[i], i < 4 ? quit_signal : fatal_signal);     /* the first four ask to leave */
         }
     }
     atexit(ss_fb_close);
     return 1;
+}
+
+int ss_fb_open(void)
+{
+    int opened = fb_open();
+    open_unmask();
+    return opened;
 }
 
 static void write_shot(int page)

@@ -375,6 +375,10 @@ static void b_exit(int code)
         fprintf(stderr, "%lu stray accesses were tolerated\n", ss_tolerated);
 #ifndef __ANDROID__
     if (code == SS_EXIT_RESTART && restart_args) {
+        /* the panel given back in order first (exec closes the card at once: runtime/plat/fbdev_linux.c) */
+        extern void ss_fb_close(void) __attribute__((weak));
+        if (ss_fb_close)
+            ss_fb_close();
         fflush(NULL);
         execv("/proc/self/exe", restart_args);
         perror("Could not restart ShiningSource");

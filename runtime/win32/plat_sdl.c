@@ -22,8 +22,19 @@
 #define SS_FB_HOST 1
 #include "shiningsource/fbdev.h"
 static int fb_on, fb_stale, evdev_on;  /* the framebuffer is used; the texture has not seen the frame; evdev is read */
+/* A signal asked the program to end (a handheld's launcher, a test's timeout): leave as from the menu, with the
+ * panel given back in order. */
+static void leave_if_asked(void)
+{
+    if (ss_fb_quit_asked()) {
+        fprintf(stderr, "a signal asked to leave\n");
+        exit(0);
+    }
+}
 static SDL_Surface *fb_surface;         /* what the software renderer composes into, the panel's size */
 static uint64_t evdev_decide_ns;        /* when to look whether SDL found anything to play with */
+#else
+static void leave_if_asked(void) {}
 #endif
 
 static SDL_Window *window;
@@ -1155,6 +1166,7 @@ void ss_plat_status(const char *text)
 void ss_plat_pump(void)
 {
     SDL_Event event;
+    leave_if_asked();
     if (!window)
         return;
     while (SDL_PollEvent(&event))
@@ -3907,6 +3919,7 @@ uint16_t ss_plat_present(const uint32_t *pixels, int packed)
         stat_game_first_ns = SDL_GetTicksNS();
     if (!width) {
         /* a frame without a picture (see runtime.h): everything of a frame but the picture and the wait */
+        leave_if_asked();
         while (SDL_PollEvent(&event))
             handle_event(&event);
         test_keys();
@@ -3988,6 +4001,7 @@ uint16_t ss_plat_present(const uint32_t *pixels, int packed)
         *part = (uint32_t)((part_to - part_from) / 1000);
     }
     do {                                /* once, or for as long as a game alone waits behind the menu */
+        leave_if_asked();
         while (SDL_PollEvent(&event))
             handle_event(&event);
         pictures++;
@@ -4122,6 +4136,7 @@ uint16_t ss_plat_present(const uint32_t *pixels, int packed)
         }
         /* The buttons are read here, after the wait, so that the game works with what is held now: read before the
          * picture was shown they were up to a whole frame old. Once per picture: a held Select counts pictures. */
+        leave_if_asked();
         while (SDL_PollEvent(&event))
             handle_event(&event);
         held |= read_buttons();

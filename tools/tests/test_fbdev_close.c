@@ -1,0 +1,136 @@
+/* The panel given back in order (runtime/plat/fbdev_linux.c), against a pretended DRM card: no mode set while a flip
+ * is pending, the leaving signals blocked while the menu comes back, buffers freed last, one closer only.
+ * cc -O1 -g -Iruntime/include -o /tmp/t tools/tests/test_fbdev_close.c -lpthread && for w in exit term hung crash threadcrash restart; do /tmp/t $w; done */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <linux/kd.h>
+#if __has_include(<libdrm/drm.h>)
+#include <libdrm/drm.h>
+#else
+#include <drm/drm.h>
+#endif
+
+enum { CARD = 77, MENU = 500 };
+struct shared { int bad, menu, sets, freed, closed; char why[200]; };
+static struct shared *seen;
+static int flip_pending, current = MENU, next_fb = 10;
+static uint64_t flip_due, flip_data;
+static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec; }
+static void bad(const char *why) { if (!seen->bad++) snprintf(seen->why, sizeof seen->why, "%s", why); }
+
+static int fake_ioctl(int fd, unsigned long what, ...)
+{
+    va_list list; void *arg;
+    va_start(list, what); arg = va_arg(list, void *); va_end(list);
+    if (fd != CARD) return -1;
+    if (what == DRM_IOCTL_MODE_GETRESOURCES) {
+        struct drm_mode_card_res *r = arg;
+        if (r->connector_id_ptr) { *(uint32_t *)(uintptr_t)r->connector_id_ptr = 1; *(uint32_t *)(uintptr_t)r->crtc_id_ptr = 2; *(uint32_t *)(uintptr_t)r->encoder_id_ptr = 3; }
+        r->count_connectors = r->count_crtcs = r->count_encoders = 1;
+    } else if (what == DRM_IOCTL_MODE_GETCONNECTOR) {
+        struct drm_mode_get_connector *c = arg;
+        struct drm_mode_modeinfo m = { .clock = 25000, .hdisplay = 640, .htotal = 800, .vdisplay = 480, .vtotal = 525, .type = DRM_MODE_TYPE_PREFERRED };
+        if (c->modes_ptr) *(struct drm_mode_modeinfo *)(uintptr_t)c->modes_ptr = m;
+        c->count_modes = 1; c->connection = 1; c->encoder_id = 3;
+    } else if (what == DRM_IOCTL_MODE_GETENCODER) ((struct drm_mode_get_encoder *)arg)->crtc_id = 2;
+    else if (what == DRM_IOCTL_MODE_GETCRTC) { struct drm_mode_crtc *c = arg; c->fb_id = current; c->mode_valid = 1; c->mode.clock = 25000; c->mode.hdisplay = 640; c->mode.htotal = 800; c->mode.vdisplay = 480; c->mode.vtotal = 525; }
+    else if (what == DRM_IOCTL_MODE_CREATE_DUMB) { struct drm_mode_create_dumb *c = arg; c->handle = next_fb; c->pitch = c->width * 4; c->size = c->pitch * c->height; }
+    else if (what == DRM_IOCTL_MODE_ADDFB) ((struct drm_mode_fb_cmd *)arg)->fb_id = next_fb++;
+    else if (what == DRM_IOCTL_MODE_PAGE_FLIP) {
+        struct drm_mode_crtc_page_flip *f = arg;
+        if (seen->menu) bad("a flip after the menu came back");
+        if (flip_pending) { errno = EBUSY; return -1; }
+        flip_data = f->user_data; current = f->fb_id; flip_due = now_ns() + 16740000; flip_pending = 1;
+    } else if (what == DRM_IOCTL_MODE_SETCRTC) {
+        struct drm_mode_crtc *c = arg; sigset_t mask;
+        seen->sets++;
+        if (flip_pending) bad("a mode set over a pending flip");
+        if (c->fb_id == MENU) {
+            pthread_sigmask(SIG_BLOCK, NULL, &mask);
+            if (!sigismember(&mask, SIGTERM) || !sigismember(&mask, SIGINT)) bad("the menu comes back with the signals open");
+            if (seen->menu++) bad("the menu came back twice");
+        }
+        current = c->fb_id;
+    } else if (what == DRM_IOCTL_MODE_RMFB || what == DRM_IOCTL_MODE_DESTROY_DUMB) { seen->freed++; if (current != MENU) bad("a buffer freed on screen"); }
+    return 0;
+}
+static int fake_open(const char *path, int flags, ...) { return strcmp(path, "/dev/dri/card0") ? open("/nonexistent", flags) : CARD; }
+static int fake_close(int fd) { if (fd != CARD) return close(fd); seen->closed++; if (flip_pending) bad("closed with a pending flip"); return 0; }
+static void *fake_mmap(void *a, size_t n, int p, int f, int fd, off_t o) { return mmap(a, n, p, fd == CARD ? MAP_PRIVATE | MAP_ANONYMOUS : f, fd == CARD ? -1 : fd, fd == CARD ? 0 : o); }
+static int fake_poll(struct pollfd *p, nfds_t n, int ms)
+{
+    uint64_t end = now_ns() + ms * 1000000ull; (void)p; (void)n;
+    while (now_ns() < end) { if (flip_pending && now_ns() >= flip_due) return 1; usleep(300); }
+    return 0;
+}
+static ssize_t fake_read(int fd, void *to, size_t n)
+{
+    struct drm_event_vblank e = { { DRM_EVENT_FLIP_COMPLETE, sizeof e } };
+    if (fd != CARD) return read(fd, to, n);
+    e.user_data = flip_data; e.tv_sec = flip_due / 1000000000u; e.tv_usec = flip_due / 1000 % 1000000u;
+    memcpy(to, &e, sizeof e); flip_pending = 0; return sizeof e;
+}
+#define ioctl fake_ioctl
+#define open fake_open
+#define close fake_close
+#define mmap fake_mmap
+#define poll(p, n, ms) fake_poll(p, n, ms)
+#define read fake_read
+#include "../../runtime/plat/fbdev_linux.c"
+
+static uint32_t picture[320 * 240];
+static void frames(int n) { while (n--) { ss_fb_present_canvas(picture, 320, 240, 1, picture, 320, 0, 0, 320, 240); } }
+static void *noise(void *pid) { for (int i = 0; i < 400; i++) { kill(*(pid_t *)pid, SIGTERM); usleep(500); } return NULL; }
+
+int main(int argc, char **argv)
+{
+    const char *how = argc > 1 ? argv[1] : "exit";
+    int status, failures = 0;
+    seen = mmap(NULL, sizeof *seen, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    setenv("SS_FBDEV", "/dev/null", 1);
+    for (int round = 0; round < 12; round++) {
+        pid_t child;
+        memset(seen, 0, sizeof *seen);
+        fflush(stdout);
+        if (!(child = fork())) {
+            pthread_t t; pid_t me = getpid();
+            freopen("/dev/null", "w", stderr);
+            if (!ss_fb_open() || !kms_on) _exit(99);
+            frames(20 + round * 3);
+            usleep(round * 1500);
+            if (!strcmp(how, "exit")) { pthread_create(&t, NULL, noise, &me); exit(0); }
+            if (!strcmp(how, "restart")) { ss_fb_close(); sigset_t m; pthread_sigmask(SIG_BLOCK, NULL, &m); _exit(sigismember(&m, SIGTERM) ? 98 : 0); }
+            if (!strcmp(how, "term")) { pthread_create(&t, NULL, noise, &me); for (;;) { frames(1); if (ss_fb_quit_asked()) exit(0); } }
+            if (!strcmp(how, "hung")) { raise(SIGTERM); raise(SIGTERM); if (round & 1) { frames(1); pthread_mutex_lock(&kms_lock); } for (;;) sleep(1); }
+            if (!strcmp(how, "crash")) { if (round & 1) pthread_mutex_lock(&kms_lock); frames(round & 1 ? 0 : 1); *(volatile int *)8 = 1; }
+            if (!strcmp(how, "threadcrash")) { frames(1); pthread_kill(kms_thread, SIGSEGV); for (;;) frames(1); }
+            _exit(97);
+        }
+        waitpid(child, &status, 0);
+        int crash = strstr(how, "crash") != NULL, hung = !strcmp(how, "hung");
+        int ended = crash ? WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV : WIFEXITED(status) && WEXITSTATUS(status) == (hung ? 143 : 0);
+        if (seen->bad || seen->menu != 1 || !ended || (!crash && !hung && (seen->freed != 6 || seen->closed != 1))) {
+            failures++;
+            printf("%s %d: status %x, menu %d, freed %d, closed %d, %s\n", how, round, status, seen->menu, seen->freed, seen->closed, seen->why);
+        }
+    }
+    printf("%s: %s\n", how, failures ? "FAIL" : "ok");
+    return failures != 0;
+}
