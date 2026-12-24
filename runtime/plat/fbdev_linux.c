@@ -169,7 +169,10 @@ static unsigned long kms_replaced;              /* frames replaced in the queue 
  * Paced by the panel the call returns while its frame still waits for the refresh: one frame of slack, and the
  * buttons of the next one are two refreshes old when seen. SS_LOW_LATENCY=1: while the game's work fits well inside a
  * refresh the call returns only when its frame is on the panel, one refresh less; when the work of the last seconds
- * comes near a refresh the slack is taken back, before frames are missed. */
+ * comes near a refresh the slack is taken back, before frames are missed.
+ * Giving the slack up costs one refresh of the game's time. Waited for in one frame it was a frame of 33 ms (the
+ * panel repeated nothing): it is spread, KMS_STEP_US more in each frame until the call returns with its frame shown. */
+enum { KMS_STEP_US = 1000 };
 enum { KMS_AGES = 100, KMS_CALM = 240, KMS_MARGIN_US = 4500, KMS_MARGIN_BACK_US = 3000 };
 static uint64_t kms_returned_ns, kms_from[KMS_BUFFERS], kms_seen_ns;
 static unsigned long kms_age[KMS_AGES], kms_repeats, kms_tight_frames, kms_switches;
@@ -179,7 +182,6 @@ static int kms_flying;                          /* flips the kernel has not comp
 static int kms_leaving, kms_closed;             /* one thread closes, once; and it is done */
 static volatile sig_atomic_t kms_crashed;
 static uint64_t clock_ns(void);
-static int kms_until_shown(void);
 
 static int kms_flip(int buffer)
 {
@@ -779,14 +781,15 @@ refused:
 
 /* (locked) Wait for the panel's thread, a tenth of a second at most. By a clock that setting the time does not move:
  * these consoles have no battery for theirs, and the network sets it in the middle of a game. */
-static int kms_wait(void)
+static int kms_wait_for(long ns)
 {
     struct timespec until;
     clock_gettime(CLOCK_MONOTONIC, &until);
-    until.tv_nsec += 100000000;
+    until.tv_nsec += ns;
     if (until.tv_nsec >= 1000000000) { until.tv_sec++; until.tv_nsec -= 1000000000; }
     return pthread_cond_timedwait(&kms_cond, &kms_lock, &until);
 }
+static int kms_wait(void) { return kms_wait_for(100000000); }
 
 /* The buffer to draw in. Paced by the panel: wait while a frame is queued (it goes out at the next refresh). */
 static int kms_begin(void)
@@ -809,14 +812,15 @@ static int kms_begin(void)
     return page;
 }
 
-/* (locked) Wait until no frame waits for its refresh. 0 when the display does not answer. */
-static int kms_until_shown(void)
+/* (locked) Without slack: the call returns when its frame is on the panel, but no more than KMS_STEP_US later than a
+ * refresh after the last return. Once the slack is gone the frame is always there first. */
+static void kms_until_near(void)
 {
-    while (kms_pending >= 0 && kms_thread_on) {
-        if (kms_wait() != 0)
-            return 0;
+    uint64_t now, until = kms_returned_ns + fb_period_ns + KMS_STEP_US * 1000u;
+    while (kms_pending >= 0 && kms_thread_on && (now = clock_ns()) < until) {
+        uint64_t left = until - now;
+        kms_wait_for(left < 100000000u ? (long)left : 100000000);
     }
-    return 1;
 }
 
 /* (locked) Is there room to give up the frame of slack? Taken back at once, given up after a calm stretch. */
@@ -853,7 +857,7 @@ static void kms_end(int page)
     kms_end_frame(page);
     if (kms_tight) {
         kms_tight_frames++;
-        kms_until_shown();
+        kms_until_near();
     }
     kms_returned_ns = clock_ns();
     pthread_mutex_unlock(&kms_lock);
