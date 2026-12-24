@@ -1520,13 +1520,42 @@ static uint16_t compose(struct row_state *R, int X, int Y, const struct obj_line
     return top_colour;
 }
 
-/* compose(R, ) for the common pixel, in fewer steps: a row without the display's windows, with no edge fade, inside
- * the map, and a pixel whose front-most layer needs no second one (no semi-transparent sprite, no alpha blend).
- * Returns 0 for any other pixel, which compose() then draws: the result is the same either way. */
-static inline int compose_plain(struct row_state *R, int X, const struct obj_line *obj, uint16_t *colour_out, int *moved)
+/* What the display's windows let through in each column of console line y, for compose_plain: the same rules as in
+ * compose, worked out once for the row. WINDOW_SPRITES: outside both windows, where a sprite-window pixel has rules
+ * of its own. (The game hides a scene change behind a window over the whole screen that lets nothing through.) */
+enum { WINDOW_SPRITES = 0x80 };
+static void window_columns(struct row_state *R, int y, uint8_t *let)
 {
-    int p = ((line.dispcnt & 0x1000) && obj->colour[X]) ? obj->prio[X] : -1;
-    int n = line.count - 1, top = LAYER_BACKDROP;
+    uint16_t dispcnt = line.dispcnt, winin = RIO16(0x48), winout = RIO16(0x4A);
+    int left = (view.width - W) / 2, X;
+    int in0 = (dispcnt & 0x2000) && inside(RIO16(0x44) >> 8, RIO16(0x44) & 255, y);
+    int in1 = (dispcnt & 0x4000) && inside(RIO16(0x46) >> 8, RIO16(0x46) & 255, y);
+    int low0 = RIO16(0x40) >> 8, high0 = RIO16(0x40) & 255, low1 = RIO16(0x42) >> 8, high1 = RIO16(0x42) & 255;
+    uint8_t rest = (uint8_t)((winout & 0x3F) | ((dispcnt & 0x9000) == 0x9000 ? WINDOW_SPRITES : 0));
+    for (X = 0; X < view.width; X++) {
+        int x = X - left;
+        if (x < 0) x = 0;
+        if (x > W - 1) x = W - 1;
+        let[X] = in0 && inside(low0, high0, x) ? winin & 0x3F : in1 && inside(low1, high1, x) ? (winin >> 8) & 0x3F : rest;
+    }
+}
+
+/* compose(R, ) for the common pixel, in fewer steps: a row with no edge fade, inside the map, and a pixel whose
+ * front-most layer needs no second one (no semi-transparent sprite, no alpha blend). `let` is the row's
+ * window_columns, NULL without windows.
+ * Returns 0 for any other pixel, which compose() then draws: the result is the same either way. */
+static inline __attribute__((always_inline)) int compose_plain(struct row_state *R, int X, const struct obj_line *obj, const uint8_t *let, uint16_t *colour_out, int *moved)
+{
+    int mask = 0x3F;
+    if (let) {
+        if (raised_px[X] || (obj->flags[X] & 16))
+            return 0;                   /* the raised status display: the windows of its own line */
+        mask = let[X];
+        if ((mask & WINDOW_SPRITES) && (obj->flags[X] & 2))
+            mask = RIO16(0x4A) >> 8;
+    }
+    int p = ((line.dispcnt & 0x1000) && (mask & 0x10) && obj->colour[X]) ? obj->prio[X] : -1;
+    int n = (mask & 0x0F) ? line.count - 1 : -1, top = LAYER_BACKDROP;
     uint16_t colour = PAL[0];
     for (;;) {
         if (p >= 0 && (n < 0 || line.order_prio[n] >= p)) {
@@ -1539,7 +1568,7 @@ static inline int compose_plain(struct row_state *R, int X, const struct obj_lin
         {
             int bg = line.order[n--];
             uint16_t index = line_bg[bg][X];
-            if (index) {
+            if (index && (mask & (1 << bg))) {
                 top = bg;
                 colour = PAL[index - 1];
                 break;
@@ -1548,7 +1577,7 @@ static inline int compose_plain(struct row_state *R, int X, const struct obj_lin
     }
     if (top == LAYER_OBJ && (obj->flags[X] & 1))
         return 0;                       /* a semi-transparent sprite: blended with what is under it */
-    if (line.bldcnt & (1 << top)) {
+    if ((mask & 0x20) && (line.bldcnt & (1 << top))) {
         switch ((line.bldcnt >> 6) & 3) {
         case 1: return 0;               /* alpha blend with the layer under it */
         case 2: colour = fade(colour, line.evy, 1); break;
@@ -1743,7 +1772,17 @@ static void render_rows(struct row_state *R, uint32_t *pixels, int pitch_pixels,
         if (hud_apart && native_row && y < HUD_BAND)
             hud_row(R, y, two);
         /* compose_plain serves this row's pixels when nothing of the row needs the full rules */
-        int plain_row = !line.windows && !edge_row && Y >= view.map_top && Y < view.map_bottom;
+        int plain_row = !edge_row && Y >= view.map_top && Y < view.map_bottom;
+        uint8_t columns[MAXW];
+        const uint8_t *let = NULL;
+        if (line.windows && plain_row) {
+            if (row_lowered || (msg_drop && y >= msg_top && y < msg_bottom)) {
+                plain_row = 0;          /* the message window's lines, where they went and where they were */
+            } else {
+                window_columns(R, line_y, columns);
+                let = columns;
+            }
+        }
         for (X = 0; X < view.width; X++) {
             int moved, moved_other;
             uint32_t colour;
@@ -1756,14 +1795,14 @@ static void render_rows(struct row_state *R, uint32_t *pixels, int pitch_pixels,
                 continue;
             }
             if (!(plain_row && !edge_darkness[X] && !(view.world && (X < view.hud_left || X >= view.hud_right))
-                  && compose_plain(R, X, &obj_now, &pixel, &moved)))
+                  && (let ? compose_plain(R, X, &obj_now, let, &pixel, &moved) : compose_plain(R, X, &obj_now, NULL, &pixel, &moved))))
                 pixel = compose(R, X, Y, &obj_now, &moved);
             colour = (moved & COMPOSE_TRANSPARENT) ? 0 : to_rgb(pixel);
             if (two && (obj_now.colour[X] != obj_other.colour[X] || obj_now.prio[X] != obj_other.prio[X] || obj_now.flags[X] != obj_other.flags[X])) {
                 /* something alternates here: half of this frame's picture, half of the other frame's */
                 uint16_t other_pixel;
                 if (!(plain_row && !edge_darkness[X] && !(view.world && (X < view.hud_left || X >= view.hud_right))
-                      && compose_plain(R, X, &obj_other, &other_pixel, &moved_other)))
+                      && compose_plain(R, X, &obj_other, let, &other_pixel, &moved_other)))
                     other_pixel = compose(R, X, Y, &obj_other, &moved_other);
                 uint32_t other = (moved_other & COMPOSE_TRANSPARENT) ? 0 : to_rgb(other_pixel);
                 if (colour && other)

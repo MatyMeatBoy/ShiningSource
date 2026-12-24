@@ -1,6 +1,6 @@
 /* The panel given back in order (runtime/plat/fbdev_linux.c), against a pretended DRM card: no mode set while a flip
  * is pending, the leaving signals blocked while the menu comes back, buffers freed last, one closer only.
- * cc -O1 -g -Iruntime/include -o /tmp/t tools/tests/test_fbdev_close.c -lpthread && for w in exit term hung crash threadcrash restart; do /tmp/t $w; done */
+ * cc -O1 -g -Iruntime/include -o /tmp/t tools/tests/test_fbdev_close.c -lpthread && for w in exit term hung crash threadcrash restart slack; do /tmp/t $w; done */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -32,7 +32,15 @@ struct shared { int bad, menu, sets, freed, closed; char why[200]; };
 static struct shared *seen;
 static int flip_pending, current = MENU, next_fb = 10;
 static uint64_t flip_due, flip_data;
-static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1000000000ull + t.tv_nsec; }
+static int slow = 1;                    /* "slack": time runs this many times slower, so that a busy machine's delays weigh less */
+static uint64_t now_ns(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (t.tv_sec * 1000000000ull + t.tv_nsec) / slow; }
+static int fake_gettime(clockid_t id, struct timespec *t) { uint64_t n = now_ns(); (void)id; t->tv_sec = n / 1000000000u; t->tv_nsec = n % 1000000000u; return 0; }
+static int fake_timedwait(pthread_cond_t *c, pthread_mutex_t *m, const struct timespec *t)
+{
+    uint64_t n = (t->tv_sec * 1000000000ull + t->tv_nsec) * slow;
+    struct timespec real = { n / 1000000000u, n % 1000000000u };
+    return pthread_cond_timedwait(c, m, &real);
+}
 static void bad(const char *why) { if (!seen->bad++) snprintf(seen->why, sizeof seen->why, "%s", why); }
 
 static int fake_ioctl(int fd, unsigned long what, ...)
@@ -57,7 +65,7 @@ static int fake_ioctl(int fd, unsigned long what, ...)
         struct drm_mode_crtc_page_flip *f = arg;
         if (seen->menu) bad("a flip after the menu came back");
         if (flip_pending) { errno = EBUSY; return -1; }
-        flip_data = f->user_data; current = f->fb_id; flip_due = now_ns() + 16740000; flip_pending = 1;
+        flip_data = f->user_data; current = f->fb_id; flip_due = (now_ns() / 16683000 + 1) * 16683000; flip_pending = 1;
     } else if (what == DRM_IOCTL_MODE_SETCRTC) {
         struct drm_mode_crtc *c = arg; sigset_t mask;
         seen->sets++;
@@ -93,11 +101,37 @@ static ssize_t fake_read(int fd, void *to, size_t n)
 #define mmap fake_mmap
 #define poll(p, n, ms) fake_poll(p, n, ms)
 #define read fake_read
-#include "../../runtime/plat/fbdev_linux.c"
+#define clock_gettime fake_gettime
+#define pthread_cond_timedwait fake_timedwait
+#ifndef FBDEV_SOURCE
+#define FBDEV_SOURCE "../../runtime/plat/fbdev_linux.c"
+#endif
+#include FBDEV_SOURCE
 
 static uint32_t picture[320 * 240];
 static void frames(int n) { while (n--) { ss_fb_present_canvas(picture, 320, 240, 1, picture, 320, 0, 0, 320, 240); } }
 static void *noise(void *pid) { for (int i = 0; i < 400; i++) { kill(*(pid_t *)pid, SIGTERM); usleep(500); } return NULL; }
+
+/* The slack given up (low_latency=1): no frame of 33 ms, no picture repeated, and the calls end with their frame shown. */
+static int slack(void)
+{
+    uint64_t last = 0, longest = 0, all = 0;
+    int over = 0;
+    if (!ss_fb_open() || !kms_on) return 99;
+    ss_fb_vsync(1); ss_fb_set_low_latency(1);
+    for (int i = 0; i < 300; i++) {
+        usleep(6000 * slow);
+        frames(1);
+        uint64_t now = now_ns();
+        if (i > 5) { uint64_t took = now - last; all += took; if (took > longest) longest = took; over += took > 20000000; }
+        last = now;
+    }
+    printf("slack: longest frame %.1f ms, %d over 20 ms, mean %.2f; %lu repeated, %lu changes, %lu without slack, at the end %s\n",
+           longest / 1e6, over, all / 294 / 1e6, kms_repeats, kms_switches, kms_tight_frames, kms_pending < 0 ? "shown" : "waiting");
+    int failed = longest > 25000000 || kms_repeats || kms_switches != 1 || kms_pending >= 0;
+    ss_fb_close();
+    return failed;
+}
 
 int main(int argc, char **argv)
 {
@@ -105,6 +139,7 @@ int main(int argc, char **argv)
     int status, failures = 0;
     seen = mmap(NULL, sizeof *seen, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     setenv("SS_FBDEV", "/dev/null", 1);
+    if (!strcmp(how, "slack")) { slow = 8; return slack(); }
     for (int round = 0; round < 12; round++) {
         pid_t child;
         memset(seen, 0, sizeof *seen);
