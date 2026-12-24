@@ -2576,17 +2576,17 @@ static void draw_menu(void)
     for (i = menu_first; i < menu_first + shown; i++) {
         const char *value = item_value(items[i], buffer, sizeof buffer);
         int top = row_y + (i - menu_first) * PITCH, text_y = top + (PITCH - tall) / 2, chosen = i == menu_row, value_x;
-        int r = chosen ? 255 : 173, g = chosen ? 255 : 206, b = chosen ? 231 : 206;
+        int g = chosen ? 198 : 255, b = chosen ? 99 : 231;     /* the game's cream; the chosen one in its gold */
         if (chosen)
             menu_arrow(x + 9 + (blink / 16 & 1), top + PITCH / 2, 0);
-        draw_text(item_label(items[i]), -1, x + 20, text_y, r, g, b, 255);
+        draw_text(item_label(items[i]), -1, x + 20, text_y, 255, g, b, 255);
         menu_shape.items[i] = items[i];
         menu_shape.middle[i] = menu_shape.reach[i] = 0;
         if (!value)
             continue;
         wide = text_width(value, -1);
         value_x = x + W - 22 - wide;
-        draw_text(value, -1, value_x, text_y, chosen ? 255 : 173, chosen ? 198 : 206, chosen ? 99 : 206, 255);
+        draw_text(value, -1, value_x, text_y, 255, g, b, 255);
         if (chosen) {
             menu_arrow(value_x - 8, top + PITCH / 2, 1);
             menu_arrow(x + W - 18, top + PITCH / 2, 0);
