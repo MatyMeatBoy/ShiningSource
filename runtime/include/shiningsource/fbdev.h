@@ -8,7 +8,7 @@
  * Environment: SS_FBDEV (the device, or a regular file for tests), SS_FBDEV_MODE=WxHxBPP (a file's geometry,
  * 640x480x16 when not given), SS_FB_VIEW (the picture's width, 320 by default), SS_FB_FLIP=0 (no page flipping),
  * SS_FB_VSYNC=0 (do not wait for the display's refresh before a frame), SS_FB_TTY (the console to put in graphics mode,
- * "none" for none), SS_FB_SHOT=N (write the screen at presented frame N to shiningsource_fb.raw), SS_EVDEV,
+ * "none" for none), SS_FB_SHOT=N[:M] (write the screen at presented frame N, or at every one from N to M, to shiningsource_fb.raw), SS_EVDEV,
  * SS_EVDEV_MAP and SS_INPUT_LOG (see ss_evdev_start). */
 
 #include <stdint.h>

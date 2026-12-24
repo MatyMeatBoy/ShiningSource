@@ -37,7 +37,7 @@ static struct fb_fix_screeninfo fb_fix;
 static uint32_t fb_first_yoffset;
 static unsigned fb_dirty;               /* pages whose borders may hold something: cleared before a picture alone */
 static int fb_last_width, fb_last_scale;
-static unsigned long fb_fast, fb_generic, fb_presented, fb_shot_at, fb_canvas_full;
+static unsigned long fb_fast, fb_generic, fb_presented, fb_shot_at, fb_shot_until, fb_canvas_full;
 static int tty_fd = -1, tty_mode = KD_TEXT;
 /* The panel's refresh (ss_fb_refresh): its period and when the last wait for it came back, in nanoseconds. */
 static uint64_t fb_period_ns, fb_vblank_ns;
@@ -910,7 +910,9 @@ ready:
     fb_view &= ~1;
     /* the refresh is waited for unless SS_FB_VSYNC=0 (a file has none); ss_fb_refresh decides whether it can be */
     fb_vsync = !fb_is_file && !(getenv("SS_FB_VSYNC") && getenv("SS_FB_VSYNC")[0] == '0');
-    fb_shot_at = getenv("SS_FB_SHOT") ? strtoul(getenv("SS_FB_SHOT"), NULL, 10) : 0;
+    fb_shot_at = fb_shot_until = getenv("SS_FB_SHOT") ? strtoul(getenv("SS_FB_SHOT"), NULL, 10) : 0;
+    if (fb_shot_at && strchr(getenv("SS_FB_SHOT"), ':'))
+        fb_shot_until = strtoul(strchr(getenv("SS_FB_SHOT"), ':') + 1, NULL, 10);
     {
         int scale_x = (int)fb_var.xres / fb_view, scale_y = (int)fb_var.yres / PICTURE_H;
         fprintf(stderr, "fbdev: %s %ux%u, %u bpp, line %u, scale %d, view %d%s%s\n", path, fb_var.xres, fb_var.yres, fb_var.bits_per_pixel,
@@ -942,7 +944,7 @@ ready:
 
 static void write_shot(int page)
 {
-    FILE *file = fopen("shiningsource_fb.raw", "wb");
+    FILE *file = fopen("shiningsource_fb.raw", fb_presented == fb_shot_at ? "wb" : "ab");
     const uint8_t *base = page_base(page);
     size_t row = (size_t)fb_var.xres * (size_t)fb_bytes;
     for (unsigned y = 0; file && y < fb_var.yres; y++)
@@ -1055,7 +1057,7 @@ static void frame_end(int page)
     if (kms_on) {
         kms_end(page);
         fb_presented++;
-        if (fb_shot_at && fb_presented == fb_shot_at)
+        if (fb_shot_at && fb_presented >= fb_shot_at && fb_presented <= fb_shot_until)
             write_shot(page);
         return;
     }
@@ -1078,7 +1080,7 @@ static void frame_end(int page)
         }
     }
     fb_presented++;
-    if (fb_shot_at && fb_presented == fb_shot_at)
+    if (fb_shot_at && fb_presented >= fb_shot_at && fb_presented <= fb_shot_until)
         write_shot(fb_pages > 1 ? fb_shown : 0);
 }
 

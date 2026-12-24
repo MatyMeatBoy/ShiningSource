@@ -24,6 +24,8 @@ class GameLanguage(unittest.TestCase):
 #include <string.h>
 
 static int menu_quit_armed, pad_uses_gamecube;
+static int pad_icons(void) { return 0; }
+#define ICON_TEXT(last) "\xEE\x80" last
 @UI_TEXT@
 @ITEMS@
 @MENU@
@@ -44,14 +46,14 @@ static int receive_picture(unsigned packed)
 
 int main(void)
 {
-    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Game language"));
+    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Language"));
     CHECK(receive_picture(320 | SS_PRESENT_WIDE_TITLE | SS_PRESENT_HUD |
                           (SS_LANG_ES << SS_PRESENT_LANG_SHIFT)) == 320);
-    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Idioma del juego"));
+    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Idioma"));
     CHECK(receive_picture(SS_LANG_IT << SS_PRESENT_LANG_SHIFT) == 0);
-    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Lingua del gioco"));
+    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Lingua"));
     CHECK(receive_picture(240 | (7 << SS_PRESENT_LANG_SHIFT)) == 240);
-    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Game language"));
+    CHECK(!strcmp(item_label(ITEM_LANGUAGE), "Language"));
     return 0;
 }
 '''
@@ -112,7 +114,13 @@ int main(void)
     return 0;
 }
 '''
-        self.assertIn('while (preferred_language < 0 && !(1 & pressedMenu000))', source)
+        # a saved language passes over the whole selector: nothing of it is drawn and nothing of it sounds
+        chosen = source.index('if (preferred_language >= 0) {')
+        end = source.index('gUnk_03003470 = (s32) languages000[var_r4_2];', chosen)
+        scene = source[chosen:end]
+        self.assertTrue(scene.rstrip().endswith('}'))
+        for call in ('sub_0800BCDC(0x4A,', 'spriteInitMenu000(sprite', 'sub_0801AA34(6)', 'sub_08006D08(0xFU)', 'sub_0801AA8C(0x3C)'):
+            self.assertEqual(scene.count(call), 1, call)
         self.assertIn('ss_game_language_confirm((unsigned)gUnk_03003470);', source)
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory) / 'game_language.c'
