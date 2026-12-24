@@ -46,6 +46,7 @@ HARNESS=r"""
 #include "rc_runtime_types.h"
 #include "runtime/achievements/ach_host.c"
 static unsigned notices, last_size;
+int ss_plat_language(void) { return 0; }
 void ss_plat_notice(const char *h,const char *t,int r,const uint32_t *p,int s) { notices++; last_size=s; }
 static void apply(FILE *f) {
     uint32_t n,address; unsigned char value;
@@ -57,7 +58,6 @@ int main(int argc,char **argv) {
     char record[2200];
     if(argc!=5)return 1;
     snprintf(folder_utf8,sizeof folder_utf8,"%s",argv[1]);
-    MultiByteToWideChar(CP_UTF8,0,argv[1],-1,folder,900);
     expected=(unsigned)atoi(argv[4]);
     f=fopen(argv[2],"rb"); fseek(f,0,SEEK_END); size=ftell(f); rewind(f);
     rom_size=(size_t)size;rom_bytes=malloc(rom_size);fread((void *)rom_bytes,1,rom_size,f);fclose(f);

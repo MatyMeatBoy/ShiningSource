@@ -36,7 +36,8 @@
  *                            none (RetroAchievements tokens belong to the account, not to a game).
  *   SS_LANG=es               notices in Spanish.
  *   SS_RA_TEST_NOTICE=text   tests: show this as an unlocked achievement two seconds into the run, with the
- *                            image SS_RA_TEST_ICON (a PNG file) if given.
+ *                            image SS_RA_TEST_ICON (a PNG file) if given. #72483: that achievement of the set, as
+ *                            its unlock would show it (nothing is recorded).
  *   SS_RA_TEST_SERVER=dir    tests: no connection; every request is answered at once from <dir>/<request>.json
  *                            (login2, achievementsets, startsession, awardachievement, unlocks, ping; an image
  *                            from <dir>/badge.png) and noted in <dir>/requests.log. While <dir>/offline exists every
@@ -48,6 +49,7 @@
  */
 #include "shiningsource/language_file.h"
 #include "ach_host.h"
+#include "ach_text.h"
 #include "record.h"
 #include "ra_client.h"
 #include "rc_api_runtime.h"
@@ -88,6 +90,22 @@ static const char *note(const char *en, const char *fr, const char *de, const ch
 {
     enum ss_game_language language = spanish ? SS_LANG_ES : ss_game_language_preference();
     return ss_language_text(language == SS_LANG_UNCHOSEN ? SS_LANG_EN : language, en, fr, de, it, es);
+}
+
+/* An unlock: the title and the description in the language on the screen, English where there is no translation. */
+static const char *unlock_text(uint32_t id, const char *title, const char *description)
+{
+    static char text[320];
+    enum ss_game_language language = ss_game_language_from_id((unsigned)ss_plat_language());
+    snprintf(text, sizeof text, "%s\n%s", ss_ach_text(id, language, 0, title), ss_ach_text(id, language, 1, description));
+    return text;
+}
+
+static const char *unlock_heading(int rebel)
+{
+    enum ss_game_language language = ss_game_language_from_id((unsigned)ss_plat_language());
+    return rebel ? ss_language_text(language, "Rebel achievement", "Succès rebelle", "Rebellen-Erfolg", "Obiettivo ribelle", "Logro rebelde")
+                 : ss_language_text(language, "Achievement unlocked", "Succès débloqué", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado");
 }
 
 static FILE *open_path(const char *path, const char *mode)
@@ -299,17 +317,18 @@ static void account_notices(void)
     while ((notice = KhRaTakeNotice(ra)) != NULL) {     /* "title <newline> description" */
         const rc_client_achievement_t *info = rc_client_get_achievement_info(KhRaClient(ra), KhRaNoticeId(ra));
         char title[200];
+        const char *description = strchr(notice, '\n');
         snprintf(title, sizeof title, "%s", notice);
         title[strcspn(title, "\n")] = 0;
         if (!local_notified(KhRaNoticeId(ra)))
-            ss_plat_notice(note("Achievement unlocked", "Succès débloqué", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado"), title, 0, icon_pixels, info ? icon_of_badge(info->badge_name) : 0);
+            ss_plat_notice(unlock_heading(0), unlock_text(KhRaNoticeId(ra), title, description ? description + 1 : ""), 0, icon_pixels, info ? icon_of_badge(info->badge_name) : 0);
         fprintf(stderr, "achievements: unlocked \"%s\" (%u)\n", title, (unsigned)KhRaNoticeId(ra));
     }
 }
 
 /* ---- the local evaluation ---- */
 
-struct local_entry { uint32_t id; int earned; unsigned long notice_frame; char title[120], badge[16]; };
+struct local_entry { uint32_t id; int earned; unsigned long notice_frame; char title[120], description[160], badge[16]; };
 static struct local_entry *local_list;
 static unsigned local_total, local_earned;
 static rc_runtime_t local_runtime;
@@ -351,8 +370,7 @@ static void local_unlock(struct local_entry *entry)
 #endif
     entry->notice_frame = frames;
     size = icon_of_badge(entry->badge);
-    ss_plat_notice(rebel_run ? note("Rebel achievement", "Succès rebelle", "Rebellen-Erfolg", "Obiettivo ribelle", "Logro rebelde") : note("Achievement unlocked", "Succès débloqué", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado"),
-                   entry->title, rebel_run, icon_pixels, size);
+    ss_plat_notice(unlock_heading(rebel_run), unlock_text(entry->id, entry->title, entry->description), rebel_run, icon_pixels, size);
     status_update(1);
 }
 
@@ -425,6 +443,7 @@ static void local_start(void)
                 continue;               /* only the published ones, as the account's evaluation */
             entry->id = definition->id;
             snprintf(entry->title, sizeof entry->title, "%s", definition->title ? definition->title : "");
+            snprintf(entry->description, sizeof entry->description, "%s", definition->description ? definition->description : "");
             snprintf(entry->badge, sizeof entry->badge, "%s", definition->badge_name ? definition->badge_name : "");
             local_total++;
             if (rc_runtime_activate_achievement(&local_runtime, entry->id, definition->definition, NULL, 0) != RC_OK)
@@ -679,8 +698,11 @@ void ss_ach_frame(int run_flags)
     }
     if (test_notice && frames == 120) {
         const char *png = getenv("SS_RA_TEST_ICON");
-        ss_plat_notice((run_flags & SS_RUN_REBEL) ? note("Rebel achievement", "Succès rebelle", "Rebellen-Erfolg", "Obiettivo ribelle", "Logro rebelde") : note("Achievement unlocked", "Succès débloqué", "Erfolg freigeschaltet", "Obiettivo sbloccato", "Logro desbloqueado"),
-                       test_notice, run_flags & SS_RUN_REBEL, icon_pixels,
+        struct local_entry *entry = test_notice[0] == '#' ? local_find((uint32_t)strtoul(test_notice + 1, NULL, 10)) : NULL;
+        if (entry)
+            ss_plat_notice(unlock_heading(0), unlock_text(entry->id, entry->title, entry->description), 0, icon_pixels, icon_of_badge(entry->badge));
+        else
+            ss_plat_notice(unlock_heading(run_flags & SS_RUN_REBEL), test_notice, run_flags & SS_RUN_REBEL, icon_pixels,
                        png ? icon_from_surface(SDL_LoadPNG(png)) : 0);
     }
     if (peek && frames % 300 == 0)

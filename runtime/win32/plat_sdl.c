@@ -1171,6 +1171,11 @@ static const char *ui_text(const char *en, const char *fr, const char *de, const
     return ss_language_text(display_language, en, fr, de, it, es);
 }
 
+int ss_plat_language(void)
+{
+    return display_language;
+}
+
 void ss_plat_overlay(int darkness, const char *text)
 {
     overlay_darkness = darkness < 0 ? 0 : darkness > 255 ? 255 : darkness;
@@ -1612,11 +1617,12 @@ static int draw_overlay(int width, int height, int left, int top, int view)
     return 2 * tall + 16;  /* if an achievement is also visible, stack it immediately after the vote */
 }
 
-/* ---- notices: a heading and one line, over the top of the picture for a few seconds ----
+/* ---- notices: a heading and one or two lines, over the top of the picture for a few seconds ----
  * Used for achievements (runtime/achievements). They wait in a short queue, so two unlocked in the same frame are
- * both read. Time is counted in frames shown. A line longer than the picture slides to its end while it shows. */
+ * both read. Time is counted in frames shown. A line longer than the picture slides to its end while it shows,
+ * and the notice stays until it has. */
 enum { NOTICE_FRAMES = 300, NOTICE_FADE = 20, NOTICE_QUEUE = 16, NOTICE_ICON = 20, NOTICE_ICON_MAX = 128 };
-struct notice { char heading[48], text[96]; int rebel, icon_size; uint32_t *icon; };    /* icon: square, ARGB, own copy */
+struct notice { char heading[48], text[96], detail[160]; int rebel, icon_size; uint32_t *icon; };    /* icon: square, ARGB, own copy */
 static struct notice notices[NOTICE_QUEUE];
 static int notice_count, notice_age;
 /* notice_texture (declared with make_textures): the icon of the notice being shown */
@@ -1636,11 +1642,21 @@ static void notice_copy(char *out, size_t capacity, const char *text)
 void ss_plat_notice(const char *heading, const char *text, int rebel, const uint32_t *icon, int icon_size)
 {
     struct notice *notice;
+    const char *detail;
+    char first[96];
     if (notice_count == NOTICE_QUEUE)
         return;
     notice = &notices[notice_count++];
     notice_copy(notice->heading, sizeof notice->heading, heading);
+    detail = text ? strchr(text, '\n') : NULL;
+    if (detail) {
+        size_t length = (size_t)(detail - text);
+        SDL_snprintf(first, sizeof first, "%.*s", (int)(length < sizeof first ? length : sizeof first - 1), text);
+        text = first;
+        detail++;
+    }
     notice_copy(notice->text, sizeof notice->text, text);
+    notice_copy(notice->detail, sizeof notice->detail, detail);
     notice->rebel = rebel;
     notice->icon = NULL;
     notice->icon_size = 0;
@@ -1685,8 +1701,8 @@ static void game_box(float x, float y, float w, float h, int alpha)
 static void draw_notice(int left, int top, int width)
 {
     const struct notice *notice = &notices[0];
-    const char *line;
-    int heading, heading_wide, shown, shown_wide, room, wide, tall, x, alpha = 255, icon, used, skip;
+    const char *line[2];
+    int heading, heading_wide, shown[2], shown_wide[2], room, wide, tall, x, alpha = 255, icon, used, skip, i, lines, frames = NOTICE_FRAMES;
     SDL_FRect box;
 
     if (!notice_count)
@@ -1703,37 +1719,54 @@ static void draw_notice(int left, int top, int width)
     icon = notice_texture ? NOTICE_ICON + 4 : 0;    /* room at the left of the text */
     room = width - 16 - icon;
     tall = text_height();
-    line = notice->text;
+    lines = notice->detail[0] ? 2 : 1;
+    line[0] = notice->text;
+    line[1] = notice->detail;
+    heading = text_fit(notice->heading, room);
+    wide = heading_wide = text_width(notice->heading, heading);
+    for (i = 0; i < lines; i++) {
+        /* slide: a second still, then a character every six frames until the end of the line is in sight, and time to read it */
+        for (skip = 0; text_width(line[i], -1) > room; skip++) {
+            if (notice_age >= 60 + 6 * (skip + 1)) {
+                text_next(line[i], &used);
+                line[i] += used;
+            } else {
+                const char *rest = line[i];
+                for (; text_width(rest, -1) > room; skip++) {
+                    text_next(rest, &used);
+                    rest += used;
+                }
+                break;
+            }
+        }
+        if (150 + 6 * skip > frames)
+            frames = 150 + 6 * skip;
+        shown[i] = text_fit(line[i], room);
+        shown_wide[i] = text_width(line[i], shown[i]);
+        if (shown_wide[i] > wide)
+            wide = shown_wide[i];
+    }
     if (notice_age < NOTICE_FADE)
         alpha = 255 * (notice_age + 1) / NOTICE_FADE;
-    if (notice_age >= NOTICE_FRAMES - NOTICE_FADE)
-        alpha = 255 * (NOTICE_FRAMES - notice_age) / NOTICE_FADE;
-    heading = text_fit(notice->heading, room);
-    heading_wide = text_width(notice->heading, heading);
-    /* slide: a second still, then a character every eight frames until the end of the line is in sight */
-    for (skip = (notice_age - 60) / 8; skip > 0 && text_width(line, -1) > room; skip--) {
-        text_next(line, &used);
-        line += used;
-    }
-    shown = text_fit(line, room);
-    shown_wide = text_width(line, shown);
-    wide = shown_wide > heading_wide ? shown_wide : heading_wide;
+    if (notice_age >= frames - NOTICE_FADE)
+        alpha = 255 * (frames - notice_age) / NOTICE_FADE;
     x = left + (width - wide - icon) / 2 + icon;
-    box = (SDL_FRect){ (float)(x - 6 - icon), (float)top + 2, (float)(wide + 12 + icon), (float)(2 * tall + 12) };
+    box = (SDL_FRect){ (float)(x - 6 - icon), (float)top + 2, (float)(wide + 12 + icon), (float)((lines + 1) * tall + 12) };
     game_box(box.x, box.y, box.w, box.h, alpha);
     draw_text(notice->heading, heading, x + (wide - heading_wide) / 2, top + 7, 255, notice->rebel ? 173 : 198,
               notice->rebel ? 173 : 99, alpha);
-    draw_text(line, shown, x + (wide - shown_wide) / 2, top + 7 + tall, 255, 255, 231, alpha);
+    for (i = 0; i < lines; i++)
+        draw_text(line[i], shown[i], x + (wide - shown_wide[i]) / 2, top + 7 + (i + 1) * tall, 255, 255, 231, alpha);
     text_columns = 0;
     if (notice_texture) {
-        box = (SDL_FRect){ (float)(x - icon), (float)(top + 2 + (2 * tall + 12 - NOTICE_ICON) / 2), NOTICE_ICON, NOTICE_ICON };
+        box = (SDL_FRect){ (float)(x - icon), (float)(top + 2 + ((lines + 1) * tall + 12 - NOTICE_ICON) / 2), NOTICE_ICON, NOTICE_ICON };
         SDL_SetTextureAlphaMod(notice_texture, (Uint8)alpha);
         SDL_RenderTexture(renderer, notice_texture, NULL, &box);
         box.x -= 1; box.y -= 1; box.w += 2; box.h += 2;
         SDL_SetRenderDrawColor(renderer, 8, 16, 24, (Uint8)alpha);
         SDL_RenderRect(renderer, &box);
     }
-    if (++notice_age >= NOTICE_FRAMES) {
+    if (++notice_age >= frames) {
         if (notice_texture)
             SDL_DestroyTexture(notice_texture);
         notice_texture = NULL;

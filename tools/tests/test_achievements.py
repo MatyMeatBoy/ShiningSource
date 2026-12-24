@@ -13,8 +13,9 @@ ROOT = Path(__file__).resolve().parents[2]
 HARNESS = r"""
 #include "launcher/achievements/ra_client.c"
 #include "runtime/achievements/ach_host.c"
-static int notices, badge_size;
-static char last_heading[48], last_text[96];
+static int notices, badge_size, shown_language;
+static char last_heading[48], last_text[320];
+int ss_plat_language(void) { return shown_language; }
 void ss_plat_notice(const char *heading, const char *text, int rebel, const uint32_t *icon, int size) {
     notices++; badge_size = size;
     snprintf(last_heading, sizeof last_heading, "%s", heading);
@@ -56,6 +57,13 @@ int main(int argc, char **argv) {
     *(uint8_t *)(SS_IWRAM+0x10)=1;
     rc_runtime_do_frame(&local_runtime,local_event,local_peek,NULL,NULL);
     if (local_earned != 1 || notices != 1 || badge_size != 8) return 5;
+    if (strcmp(last_heading, "Achievement unlocked") || strcmp(last_text, "Official fixture\nMemory condition")) return 14;
+    /* in the language on the screen; what has no translation stays in English, and no points anywhere */
+    shown_language = SS_LANG_ES;
+    if (strcmp(unlock_text(72497, "Something simple", "Give Jackie a Leather Hood"), "Algo sencillo\nDale a Jackie una Capucha de cuero")) return 15;
+    if (strcmp(unlock_text(123, "Official fixture", "Memory condition"), "Official fixture\nMemory condition")) return 16;
+    if (strcmp(unlock_heading(0), "Logro desbloqueado")) return 17;
+    shown_language = SS_LANG_EN;
     rc_runtime_do_frame(&local_runtime,local_event,local_peek,NULL,NULL);
     if (notices != 1) return 6;
     { /* Re-earning on an account must still notify after an earlier local unlock. */
@@ -114,7 +122,7 @@ class AchievementsTest(unittest.TestCase):
 
             for entry, expected in (
                 ('launcher', ''),
-                ('game', '1|LOCAL MODE ACTIVATED|Achievements stay on this PC'),
+                ('game', '1|Achievements|Kept on this PC'),
             ):
                 install = directory/entry
                 badges = install/'achievements'/'badges'

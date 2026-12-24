@@ -37,6 +37,7 @@
 #include "achievements/ra_client.h"
 #include "rc_api_runtime.h"
 #include "../runtime/achievements/record.h"
+#include "../runtime/achievements/ach_text.h"
 #include "../runtime/include/shiningsource/ini.h"
 #include "../runtime/include/shiningsource/net_endpoint.h"
 #include "../runtime/include/shiningsource/runtime.h"
@@ -538,6 +539,20 @@ static std::string cheat_list()
     return list;
 }
 
+/* An achievement's title or description: in Spanish with the launcher in Spanish, otherwise in the game's language. */
+static const char *achievement_text(uint32_t id, int description, const char *english)
+{
+    static enum ss_game_language game_language = SS_LANG_UNCHOSEN;
+    static int age;
+    if (age++ % 6000 == 0) {
+        const std::string path = folder + SS_GAME_LANGUAGE_FILE;
+        game_language = ss_game_language_preference_at(path.c_str());
+        if (game_language == SS_LANG_UNCHOSEN)
+            game_language = ss_game_language_preference_at((path + ".bak").c_str());
+    }
+    return ss_ach_text(id, language ? SS_LANG_ES : game_language, description, english);
+}
+
 struct Unlock { uint32_t id; long long when; std::string title; };
 
 static std::vector<Unlock> read_record(const char *name)
@@ -585,7 +600,7 @@ static void record_list(const std::vector<Unlock> &record, const ImVec4 &colour,
     int shown = 0;
     for (const Unlock &unlock : record)
         if (unlock.id < SS_ACH_WARNING_ID) {
-            ImGui::TextColored(colour, "* %s", unlock.title.c_str());
+            ImGui::TextColored(colour, "* %s", achievement_text(unlock.id, 0, unlock.title.c_str()));
             ImGui::SameLine();
             ImGui::TextColored(dim, "%s", day_of(unlock.when).c_str());
             shown++;
@@ -633,7 +648,7 @@ static void rebel_section(const std::vector<Unlock> &rebel, const ImVec4 &dim, c
 /* Read the same cached RA catalog the game evaluates, including offline. */
 static void local_section(const std::vector<Unlock> &record, const ImVec4 &gold, const ImVec4 &dim)
 {
-    struct Entry { uint32_t id, points; std::string title, description; };
+    struct Entry { uint32_t id; std::string title, description; };
     static std::vector<Entry> entries;
     static std::string previous_hash;
     static unsigned age;
@@ -657,7 +672,7 @@ static void local_section(const std::vector<Unlock> &record, const ImVec4 &gold,
                             bool duplicate = false;
                             for (const auto &existing : entries) duplicate |= existing.id == entry.id;
                             if (!duplicate)
-                                entries.push_back({entry.id, entry.points, entry.title ? entry.title : "", entry.description ? entry.description : ""});
+                                entries.push_back({entry.id, entry.title ? entry.title : "", entry.description ? entry.description : ""});
                         }
                 rc_api_destroy_fetch_game_sets_response(&sets);
             }
@@ -673,9 +688,9 @@ static void local_section(const std::vector<Unlock> &record, const ImVec4 &gold,
         ImGui::TextWrapped("%s", text("No downloaded catalog for this ROM. Sign in on the RetroAchievements tab.", "No hay conjunto descargado para esta ROM. Inicia sesi\xC3\xB3n en la pesta\xC3\xB1" "a de RetroAchievements."));
     for (const auto &entry : entries) {
         const Unlock *unlock = in_record(record, entry.id);
-        ImGui::TextColored(unlock ? gold : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s (%u)", unlock ? "*" : "-", entry.title.c_str(), entry.points);
+        ImGui::TextColored(unlock ? gold : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s", unlock ? "*" : "-", achievement_text(entry.id, 0, entry.title.c_str()));
         if (unlock) { ImGui::SameLine(); ImGui::TextColored(dim, "%s", day_of(unlock->when).c_str()); }
-        ImGui::TextWrapped("%s", entry.description.c_str());
+        ImGui::TextWrapped("%s", achievement_text(entry.id, 1, entry.description.c_str()));
     }
     ImGui::EndChild();
 }
@@ -777,16 +792,15 @@ static void account_section(const Game &game, const ImVec4 &gold, const ImVec4 &
         ImGui::TextColored(dim, "%s", user ? text("No achievement list yet for this ROM.", "A\xC3\xBAn no hay lista de logros para esta ROM.")
                                            : text("The list appears after signing in.", "La lista aparece al iniciar sesi\xC3\xB3n."));
     } else {
-        unsigned total = 0, unlocked = 0, points = 0;
+        unsigned total = 0, unlocked = 0;
         for (uint32_t b = 0; b < list->num_buckets; b++)
             for (uint32_t i = 0; i < list->buckets[b].num_achievements; i++) {
                 const rc_client_achievement_t *a = list->buckets[b].achievements[i];
                 if (a->id >= SS_ACH_WARNING_ID) continue;
                 total++;
-                points += a->points;
                 unlocked += a->unlocked != 0;
             }
-        ImGui::Text(text("%u of %u unlocked on your account, %u points in the set", "%u de %u desbloqueados en tu cuenta, %u puntos en el conjunto"), unlocked, total, points);
+        ImGui::Text(text("%u of %u unlocked on your account", "%u de %u desbloqueados en tu cuenta"), unlocked, total);
         ImGui::TextColored(dim, "%s", text("Earned on your account by playing signed in and without cheats. What you earn without an account, and Rebel mode, are kept apart and never touch this.",
                                            "Se ganan en tu cuenta jugando con la sesi\xC3\xB3n iniciada y sin trucos. Lo que consigues sin cuenta, y el modo rebelde, van aparte y nunca tocan esto."));
         ImGui::BeginChild("list", ImVec2(0, 0), ImGuiChildFlags_Borders);
@@ -794,8 +808,8 @@ static void account_section(const Game &game, const ImVec4 &gold, const ImVec4 &
             for (uint32_t i = 0; i < list->buckets[b].num_achievements; i++) {
                 const rc_client_achievement_t *a = list->buckets[b].achievements[i];
                 if (a->id >= SS_ACH_WARNING_ID) continue;
-                ImGui::TextColored(a->unlocked ? gold : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s  (%u)", a->unlocked ? "*" : "-", a->title, a->points);
-                ImGui::TextColored(dim, "    %s", a->description);
+                ImGui::TextColored(a->unlocked ? gold : ImGui::GetStyleColorVec4(ImGuiCol_Text), "%s %s", a->unlocked ? "*" : "-", achievement_text(a->id, 0, a->title));
+                ImGui::TextColored(dim, "    %s", achievement_text(a->id, 1, a->description));
             }
         ImGui::EndChild();
     }

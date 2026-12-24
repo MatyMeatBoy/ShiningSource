@@ -176,8 +176,10 @@ void ss_test_exit_note(int slot, int x, int y);
  * accents). */
 void ss_plat_overlay(int darkness, const char *text);
 
-/* A notice over the top of the picture for a few seconds: a heading and one line (an achievement's title, UTF-8,
- * shown as capitals) and, if given, a square icon of `icon_size` x `icon_size` ARGB pixels (at most 128; it is
+/* The language of the picture last shown (enum ss_game_language). */
+int ss_plat_language(void);
+/* A notice over the top of the picture for a few seconds: a heading and one line, or two with a newline between them
+ * (an achievement's title and description, UTF-8), and, if given, a square icon of `icon_size` x `icon_size` ARGB pixels (at most 128; it is
  * copied). `rebel` gives it the Rebel record's colours. Up to four wait their turn. */
 void ss_plat_notice(const char *heading, const char *text, int rebel, const uint32_t *icon, int icon_size);
 
