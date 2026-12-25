@@ -582,14 +582,14 @@ int ss_ach_start_file(const char *path)
     return 1;
 }
 
-/* The start notice is shown the first time achievements run here, and afterwards only when the account is synced
- * again (online) after a start that was not: achievements/mode-seen keeps the mode last announced ("online" or
- * "other"). */
-static int mode_notice_due(int online)
+/* The start notice (the mode, the count) is shown once in an installation: achievements/mode-seen says it was. An
+ * installation that has unlocks already is taken as one that saw it. If the mark cannot be kept, nothing is shown:
+ * otherwise it would come back at every start. */
+static int mode_notice_due(void)
 {
-    char path[2200], last[16] = "";
+    char path[2200];
     FILE *marker;
-    int seen;
+    int kept;
     if (!active || getenv("SS_FRAMES")) return 0;   /* a headless run has no notice to show */
 #ifdef _WIN32
     {
@@ -600,38 +600,29 @@ static int mode_notice_due(int online)
         attributes = GetFileAttributesW(wide);
         if (attributes == INVALID_FILE_ATTRIBUTES || !(attributes & FILE_ATTRIBUTE_DIRECTORY) ||
             (attributes & FILE_ATTRIBUTE_REPARSE_POINT)) return 0;
-        snprintf(path, sizeof path, "%s\\achievements\\mode-seen", folder_utf8);
-        if (!MultiByteToWideChar(CP_UTF8, 0, path, -1, wide, 1200)) return 0;
-        marker = _wfopen(wide, L"rb");
-        seen = marker != NULL;
-        if (marker) { if (!fgets(last, sizeof last, marker)) last[0] = 0; fclose(marker); }
-        if (seen && !(online && strncmp(last, "online", 6) != 0) && !(!online && strncmp(last, "online", 6) == 0))
-            return 0;
-        marker = _wfopen(wide, L"wb");
     }
 #else
     {
         struct stat info;
         snprintf(path, sizeof path, "%s/achievements", folder_utf8);
         if (lstat(path, &info) != 0 || !S_ISDIR(info.st_mode)) return 0;
-        snprintf(path, sizeof path, "%s/achievements/mode-seen", folder_utf8);
-        marker = fopen(path, "rb");
-        seen = marker != NULL;
-        if (marker) { if (!fgets(last, sizeof last, marker)) last[0] = 0; fclose(marker); }
-        if (seen && !(online && strncmp(last, "online", 6) != 0) && !(!online && strncmp(last, "online", 6) == 0))
-            return 0;
-        marker = fopen(path, "wb");
     }
 #endif
-    if (marker) {
-        fputs(online ? "online\n" : "other\n", marker);
+    if ((marker = open_in_folder("achievements/mode-seen", "rb")) != NULL) {
         fclose(marker);
+        return 0;
     }
-    /* first time: show; online again after a start that was not: show; dropping back to offline: only remembered */
-    return !seen || online;
+    if ((marker = open_in_folder("achievements/mode-seen", "wb")) == NULL)
+        return 0;
+    kept = fputs("seen\n", marker) >= 0 && fflush(marker) == 0;
+#ifndef _WIN32
+    kept = kept && fsync(fileno(marker)) == 0;
+#endif
+    fclose(marker);
+    return kept && local_earned == 0;
 }
 
-/* Show the mode the first time and when the account is synced again (mode_notice_due). Keep a diagnostic for each game's start. */
+/* Show the mode the first time only (mode_notice_due). Keep a diagnostic for each game's start. */
 static void announce(void)
 {
     char line[200];
@@ -665,7 +656,7 @@ static void announce(void)
         snprintf(line, sizeof line, "%s", note("Kept on this PC", "Gardés sur ce PC", "Bleiben auf diesem PC", "Restano su questo PC", "Se guardan en este PC"));
 #endif
     }
-    if (mode_notice_due(!rebel_run && account_sync_enabled()))
+    if (mode_notice_due())
         ss_plat_notice(heading, line, rebel_run, NULL, 0);
     fprintf(stderr, "achievements: %s - %s\n", heading, line);
     status_update(1);

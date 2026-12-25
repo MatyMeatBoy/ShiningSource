@@ -985,6 +985,8 @@ static void mark_lines(const uint16_t *e)
     }
 }
 
+static int windows_fast;         /* SS_SMOOTH=1: compose_plain also serves the rows with windows */
+
 static void find_alternating(void)
 {
     static struct seen_obj seen[128];
@@ -996,8 +998,10 @@ static void find_alternating(void)
     uint32_t frame = (uint32_t)ss_frame_number();
     int i, n, score;
 
-    if (enabled < 0)
+    if (enabled < 0) {
         enabled = !(getenv("SS_FLICKER") && getenv("SS_FLICKER")[0] == '0');
+        windows_fast = getenv("SS_SMOOTH") && getenv("SS_SMOOTH")[0] == '1';
+    }
     frame_is_new = !frame_known || frame != frame_drawn;
     if (!frame_is_new)
         return;                         /* the same frame drawn again (a screenshot): nothing has changed */
@@ -1772,7 +1776,7 @@ static void render_rows(struct row_state *R, uint32_t *pixels, int pitch_pixels,
         if (hud_apart && native_row && y < HUD_BAND)
             hud_row(R, y, two);
         /* compose_plain serves this row's pixels when nothing of the row needs the full rules */
-        int plain_row = !edge_row && Y >= view.map_top && Y < view.map_bottom;
+        int plain_row = (!line.windows || windows_fast) && !edge_row && Y >= view.map_top && Y < view.map_bottom;
         uint8_t columns[MAXW];
         const uint8_t *let = NULL;
         if (line.windows && plain_row) {
