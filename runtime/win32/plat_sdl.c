@@ -76,12 +76,12 @@ static int display_paced;
  * launcher's settings file in the working folder ("key=value" lines). At start the variable decides when it is
  * set, else the file, else the default; the menu writes what it changes back to the file (see "options menu"). */
 enum { SET_MODE, SET_BORDER, SET_STYLE, SET_SIDES, SET_WINDOW_MODE, SET_VSYNC, SET_VOLUME, SET_SMOOTH, SET_SKIP,
-       SET_BARS, SET_TOWN_SPAWN, SET_STASH, SET_SHADER, SET_GBA_COLOR, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_EVADE_FIX, SET_COUNTER_FIX, SET_NEXT_EXP, SET_QUICK_SWAP, SET_BOSS_SUMMONS, SET_LOW_LATENCY, SET_COUNT };
+       SET_BARS, SET_TOWN_SPAWN, SET_STASH, SET_SHADER, SET_GBA_COLOR, SET_HUD, SET_REMOTE_SFX, SET_LEGACY_FULLSCREEN, SET_PAD_PROFILE, SET_PAD, SET_PAD_GAMECUBE, SET_WIDE_PRO, SET_EVADE_FIX, SET_COUNTER_FIX, SET_NEXT_EXP, SET_QUICK_SWAP, SET_FORGE, SET_BOSS_SUMMONS, SET_LOW_LATENCY, SET_COUNT };
 static const char *const setting_keys[SET_COUNT] = { "mode", "border", "border_style", "sides", "window_mode", "vsync", "volume", "smooth", "skip", "qol_bars",
-                                                     "qol_town_spawn", "qol_stash", "shader", "gba_color", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro", "qol_evade_fix", "qol_counter_fix", "qol_next_exp", "qol_quick_swap", "fix_boss_summons", "low_latency" };
+                                                     "qol_town_spawn", "qol_stash", "shader", "gba_color", "hud_scale", "remote_sfx", "fullscreen", "pad_profile", "pad", "pad_gamecube", "wide_pro", "qol_evade_fix", "qol_counter_fix", "qol_next_exp", "qol_quick_swap", "qol_forge", "fix_boss_summons", "low_latency" };
 static const char *const setting_variables[SET_COUNT] = { "SS_MODE", "SS_BORDER", "SS_BORDER_STYLE", "SS_SIDES", "SS_WINDOW_MODE", "SS_VSYNC",
                                                           "SS_VOLUME", "SS_SMOOTH", "SS_SKIP", "SS_QOL_BARS", "SS_QOL_TOWN_SPAWN", "SS_QOL_STASH", "SS_SHADER", "SS_GBA_COLOR", "SS_HUD_SCALE", "SS_REMOTE_SFX", "SS_FULLSCREEN",
-                                                          "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO", "SS_QOL_EVADE_FIX", "SS_QOL_COUNTER_FIX", "SS_QOL_NEXT_EXP", "SS_QOL_QUICK_SWAP", "SS_FIX_BOSS_SUMMONS", "SS_LOW_LATENCY" };
+                                                          "SS_PAD_PROFILE", "SS_PAD", "SS_PAD_GAMECUBE", "SS_WIDE_PRO", "SS_QOL_EVADE_FIX", "SS_QOL_COUNTER_FIX", "SS_QOL_NEXT_EXP", "SS_QOL_QUICK_SWAP", "SS_QOL_FORGE", "SS_FIX_BOSS_SUMMONS", "SS_LOW_LATENCY" };
 static char setting_file[SET_COUNT][64];        /* includes the ten comma-separated controller bindings */
 static int option_vsync = 1, option_volume = 100, option_smooth = 1, option_skip = 1, option_qol_town_spawn, option_qol_stash, option_shader, option_gba_color, vsync_refused;
 static enum ss_window_mode option_window_mode = SS_WINDOW_WINDOWED;
@@ -95,6 +95,7 @@ static int option_qol_evade_fix; /* a fault of the cartridge: the Brawler's Evad
 static int option_qol_counter_fix; /* a fault of the cartridge: the Warrior's Counter does nothing */
 static int option_qol_next_exp; /* what the next level still asks, on the status screen */
 static int option_qol_quick_swap; /* L and R change the slot on the first press */
+static int option_qol_forge; /* recipe, value and chance on the forging screen */
 static int option_boss_summons;                 /* see ss_fix_boss_summons in core/qol.c */
 #ifdef SS_FB_HOST
 static int option_low_latency;                  /* see kms_judge in plat/fbdev_linux.c */
@@ -601,6 +602,9 @@ int ss_plat_video_init(const char *title)
         text = setting_text(SET_QUICK_SWAP);
         option_qol_quick_swap = text && text[0] == '1';
         ss_qol_set_quick_swap(option_qol_quick_swap);
+        text = setting_text(SET_FORGE);
+        option_qol_forge = text && text[0] == '1';
+        ss_qol_set_forge(option_qol_forge);
         text = setting_text(SET_BOSS_SUMMONS);
         option_boss_summons = text && text[0] == '1';
         ss_set_fix_boss_summons(option_boss_summons);
@@ -2167,7 +2171,7 @@ static uint16_t touch_buttons(int width, int height)
  * reset (the textures are made again, as when the graphics device was reset). With it set, what the menu does is
  * written to stderr. */
 enum { ITEM_RESUME, ITEM_MODE, ITEM_BORDER, ITEM_STYLE, ITEM_SIDES, ITEM_WINDOW_MODE, ITEM_VSYNC, ITEM_VOLUME, ITEM_SMOOTH, ITEM_SKIP,
-       ITEM_BARS, ITEM_TOWN_SPAWN, ITEM_STASH, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_EVADE_FIX, ITEM_COUNTER_FIX, ITEM_NEXT_EXP, ITEM_QUICK_SWAP, ITEM_BOSS_SUMMONS, ITEM_LOW_LATENCY, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
+       ITEM_BARS, ITEM_TOWN_SPAWN, ITEM_STASH, ITEM_SHADER, ITEM_GBA_COLOR, ITEM_HUD, ITEM_REMOTE_SFX, ITEM_WIDE_PRO, ITEM_EVADE_FIX, ITEM_COUNTER_FIX, ITEM_NEXT_EXP, ITEM_QUICK_SWAP, ITEM_FORGE, ITEM_BOSS_SUMMONS, ITEM_LOW_LATENCY, ITEM_LANGUAGE, ITEM_QUIT, ITEM_KINDS };
 static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
 static int menu_language_error;
@@ -2218,6 +2222,7 @@ static int menu_items(int *items)
     items[n++] = ITEM_COUNTER_FIX; /* a fault of the cartridge: the Warrior's Counter does nothing */
     items[n++] = ITEM_NEXT_EXP; /* what the next level still asks, on the status screen */
     items[n++] = ITEM_QUICK_SWAP; /* L and R change the slot on the first press */
+    items[n++] = ITEM_FORGE; /* recipe, value and chance on the forging screen */
     items[n++] = ITEM_BOSS_SUMMONS;     /* a fault of the cartridge, corrected on request */
 #ifdef SS_FB_HOST
     if (fb_on)
@@ -2255,6 +2260,7 @@ static const char *item_label(int item)
         { "Counter works", "Contre actif", "Konter aktiv", "Contrattacco attivo", "Contraataque activo" },
         { "Missing EXP", "EXP restante", "Fehlende EXP", "EXP mancante", "EXP que falta" },
         { "Quick swap", "Échange rapide", "Schnellwechsel", "Cambio rapido", "Cambio rápido" },
+        { "Forge helper", "Aide de forge", "Schmiedehilfe", "Aiuto forgia", "Ayuda de forja" },
         { "No boss leftovers", "Sans restes du boss", "Keine Boss-Reste", "Niente resti del boss", "Quitar invocados" },
         { "Quick response", "Réponse rapide", "Schnelle Reaktion", "Risposta rapida", "Respuesta rápida" },
         { "Language", "Langue", "Sprache", "Lingua", "Idioma" },
@@ -2315,6 +2321,7 @@ static const char *item_value(int item, char *buffer, size_t capacity)
     case ITEM_COUNTER_FIX: return option_qol_counter_fix ? on : off;
     case ITEM_NEXT_EXP: return option_qol_next_exp ? on : off;
     case ITEM_QUICK_SWAP: return option_qol_quick_swap ? on : off;
+    case ITEM_FORGE: return option_qol_forge ? on : off;
     case ITEM_BOSS_SUMMONS: return option_boss_summons ? on : off;
 #ifdef SS_FB_HOST
     case ITEM_LOW_LATENCY: return option_low_latency ? on : off;
@@ -2334,7 +2341,7 @@ static void setting_value(int which, char *out, size_t capacity)
                  : which == SET_VSYNC ? option_vsync : which == SET_VOLUME ? option_volume
                  : which == SET_SMOOTH ? option_smooth : which == SET_BARS ? ss_qol_bars() : which == SET_TOWN_SPAWN ? option_qol_town_spawn : which == SET_STASH ? option_qol_stash : which == SET_SHADER ? option_shader : which == SET_GBA_COLOR ? option_gba_color : which == SET_HUD ? option_hud
                  : which == SET_REMOTE_SFX ? option_remote_sfx : which == SET_WIDE_PRO ? option_wide_pro
-                 : which == SET_EVADE_FIX ? option_qol_evade_fix : which == SET_COUNTER_FIX ? option_qol_counter_fix : which == SET_NEXT_EXP ? option_qol_next_exp : which == SET_QUICK_SWAP ? option_qol_quick_swap : which == SET_BOSS_SUMMONS ? option_boss_summons : option_skip;
+                 : which == SET_EVADE_FIX ? option_qol_evade_fix : which == SET_COUNTER_FIX ? option_qol_counter_fix : which == SET_NEXT_EXP ? option_qol_next_exp : which == SET_QUICK_SWAP ? option_qol_quick_swap : which == SET_FORGE ? option_qol_forge : which == SET_BOSS_SUMMONS ? option_boss_summons : option_skip;
 #ifdef SS_FB_HOST
     if (which == SET_LOW_LATENCY)
         number = option_low_latency;
@@ -2509,6 +2516,11 @@ static void item_change(int item, int step)
         option_qol_quick_swap = !option_qol_quick_swap;
         ss_qol_set_quick_swap(option_qol_quick_swap);
         which = SET_QUICK_SWAP;
+        break;
+    case ITEM_FORGE:
+        option_qol_forge = !option_qol_forge;
+        ss_qol_set_forge(option_qol_forge);
+        which = SET_FORGE;
         break;
     case ITEM_BOSS_SUMMONS:
         option_boss_summons = !option_boss_summons;

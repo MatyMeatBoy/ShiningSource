@@ -176,6 +176,7 @@ static int guest_option(int which, int value)
     case SS_OPTION_QOL_COUNTER_FIX: ss_qol_set_counter_fix(value); break;
     case SS_OPTION_QOL_NEXT_EXP: ss_qol_set_next_exp(value); break;
     case SS_OPTION_QOL_QUICK_SWAP: ss_qol_set_quick_swap(value); break;
+    case SS_OPTION_QOL_FORGE: ss_qol_set_forge(value); break;
     case SS_OPTION_BOSS_SUMMONS: ss_set_fix_boss_summons(value); break;
     case SS_OPTION_REMOTE_SFX:
         ss_remote_sfx_set_enabled(value);

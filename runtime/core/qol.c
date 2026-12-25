@@ -359,3 +359,21 @@ int ss_qol_quick_swap(void)
     }
     return quick_swap_enabled;
 }
+
+/* Forge assistant overlay (recipe category, tier, and success chance), off unless
+ * SS_QOL_FORGE=1 or enabled in Options. */
+static int forge_enabled = -1;
+
+void ss_qol_set_forge(int on)
+{
+    forge_enabled = on ? 1 : 0;
+}
+
+int ss_qol_forge(void)
+{
+    if (forge_enabled < 0) {
+        const char *text = getenv("SS_QOL_FORGE");
+        forge_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return forge_enabled;
+}

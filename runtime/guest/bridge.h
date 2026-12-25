@@ -61,7 +61,8 @@ enum {
     SS_OPTION_QOL_EVADE_FIX,/* ss_qol_set_evade_fix(value) */
     SS_OPTION_QOL_COUNTER_FIX,/* ss_qol_set_counter_fix(value) */
     SS_OPTION_QOL_NEXT_EXP,/* ss_qol_set_next_exp(value) */
-    SS_OPTION_QOL_QUICK_SWAP /* ss_qol_set_quick_swap(value) */
+    SS_OPTION_QOL_QUICK_SWAP,/* ss_qol_set_quick_swap(value) */
+    SS_OPTION_QOL_FORGE /* ss_qol_set_forge(value) */
 };
 
 extern const uint32_t *ss_bridge;

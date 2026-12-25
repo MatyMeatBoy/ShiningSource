@@ -260,6 +260,8 @@ void ss_qol_set_next_exp(int on);
 int ss_qol_next_exp(void);
 void ss_qol_set_quick_swap(int on);
 int ss_qol_quick_swap(void);
+void ss_qol_set_forge(int on);
+int ss_qol_forge(void);
 int ss_fix_boss_summons(void);
 void ss_set_fix_boss_summons(int on);
 void ss_qol_set_stash(int on);
