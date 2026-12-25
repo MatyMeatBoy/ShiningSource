@@ -323,3 +323,21 @@ int ss_qol_counter_fix(void)
     }
     return counter_fix_enabled;
 }
+
+/* The experience the next level still asks, under the experience on the status screen: off unless
+ * SS_QOL_NEXT_EXP=1 or enabled in Options. */
+static int next_exp_enabled = -1;
+
+void ss_qol_set_next_exp(int on)
+{
+    next_exp_enabled = on ? 1 : 0;
+}
+
+int ss_qol_next_exp(void)
+{
+    if (next_exp_enabled < 0) {
+        const char *text = getenv("SS_QOL_NEXT_EXP");
+        next_exp_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return next_exp_enabled;
+}

@@ -29,6 +29,7 @@ static void qol_environment()
     SetEnvironmentVariableA("SS_QOL_STASH", setting("qol_stash", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_QOL_EVADE_FIX", setting("qol_evade_fix", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_QOL_COUNTER_FIX", setting("qol_counter_fix", "0") == "1" ? "1" : nullptr);
+    SetEnvironmentVariableA("SS_QOL_NEXT_EXP", setting("qol_next_exp", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_SHADER", setting("shader").empty() ? nullptr : setting("shader").c_str());
     SetEnvironmentVariableA("SS_GBA_COLOR", setting("gba_color", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_KEYS_QOL", setting("keys_qol").empty() ? nullptr : setting("keys_qol").c_str());
@@ -131,6 +132,12 @@ static void qol_page(const ImVec4 &gold, const ImVec4 &dim)
     }
     ImGui::TextWrapped("%s", text("In the original GBA game, Warrior skill 4 (Counter) never populates the counter stat on shield block. When enabled, applies 8% per level.",
                                   "En el juego original de GBA, la habilidad 4 (Counter) nunca rellena el valor de contraataque al bloquear. Al activarlo, aplica un 8% por nivel."));
+    bool next_exp = setting("qol_next_exp", "0") == "1";
+    if (ImGui::Checkbox(text("Experience missing for the next level", "Experiencia que falta para el siguiente nivel"), &next_exp)) {
+        settings["qol_next_exp"] = next_exp ? "1" : "0";
+        save_settings();
+    }
+    ImGui::TextWrapped("%s", text("Shows it under your experience on the status screen.", "La muestra debajo de tu experiencia en la pantalla de estado."));
     static const char *const shaders[] = { "Off", "Sharp Bilinear", "LCD Grid", "LCD RGB", "Scanlines", "CRT", "Scale2x" };
     int shader = atoi(setting("shader", "0").c_str());
     if (shader < 0 || shader > 6) shader = 0;
