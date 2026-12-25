@@ -1634,14 +1634,7 @@ void VBlankIntrWait(void)
                 finish_picture(pixels, width, height);
                 int link_screen = ss_link_screen_draw(pixels + view.shift_y * width, width);
                 ss_prof(SS_PROF_FINISH, 0);
-                {
-                    const char *credit = NULL;
-                    int shown = ss_intro_credit_overlay(&credit);
-                    if (shown)
-                        ss_plat_overlay(shown, credit);
-                    else
-                        ss_plat_overlay(skip.darkness, skip.text);
-                }
+                ss_plat_overlay(skip.darkness, skip.text);
                 ss_prof(SS_PROF_PRESENT, 1);
                 if (width > SS_SCREEN_W && !link_screen)
                     present_width |= frontend;

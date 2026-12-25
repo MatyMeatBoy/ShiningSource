@@ -175,12 +175,6 @@ void ss_test_exit_note(int slot, int x, int y);
  * (UTF-8; written with the game's typeface when the platform finds it in the ROM, else in capitals without
  * accents). */
 void ss_plat_overlay(int darkness, const char *text);
-/* In `darkness`: the text is the opening's credit, alone in the middle of the picture, with bits 0..7 its strength. */
-enum { SS_OVERLAY_CREDIT = 0x100 };
-/* The credit (core/credit.c). */
-void ss_intro_credit_start(void);
-int ss_intro_credit_step(int pressed);
-int ss_intro_credit_overlay(const char **text);
 
 /* The language of the picture last shown (enum ss_game_language). */
 int ss_plat_language(void);

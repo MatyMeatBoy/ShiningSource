@@ -1177,7 +1177,7 @@ void ss_plat_pump(void)
 }
 
 /* ---- overlay: the fade and the one line of text of "skip scene" ---- */
-static int overlay_darkness, overlay_skipping, overlay_credit;     /* overlay_credit: its strength, 0 when there is none */
+static int overlay_darkness, overlay_skipping;
 static char overlay_text[64];
 static enum ss_game_language display_language;
 
@@ -1193,9 +1193,6 @@ int ss_plat_language(void)
 
 void ss_plat_overlay(int darkness, const char *text)
 {
-    overlay_credit = darkness > 0 && (darkness & SS_OVERLAY_CREDIT) ? darkness & 255 : 0;
-    if (overlay_credit)
-        darkness = 0;
     overlay_darkness = darkness < 0 ? 0 : darkness > 255 ? 255 : darkness;
     overlay_skipping = 0;
     SDL_snprintf(overlay_text, sizeof overlay_text, "%s", text ? text : "");
@@ -1620,16 +1617,6 @@ static int draw_overlay(int width, int height, int left, int top, int view)
     }
     if (!overlay_text[0])
         return 0;
-    if (overlay_credit) {               /* what was done in the game's gold, the name in its cream */
-        const char *name = strstr(overlay_text, ": ");
-        int first = name ? (int)(name + 2 - overlay_text) : 0, x, y = top + (height - 2 * top - text_height()) / 2;
-        text_columns = 1;
-        x = left + (view - text_width(overlay_text, -1)) / 2;
-        draw_text(overlay_text, first, x, y, 255, 198, 99, overlay_credit);
-        draw_text(overlay_text + first, -1, x + text_width(overlay_text, first), y, 255, 255, 231, overlay_credit);
-        text_columns = 0;
-        return 0;
-    }
     heading = ui_text("Skip scene", "Passer la scène", "Szene überspringen",
                            "Salta scena", "Saltar escena");
     length = text_fit(overlay_text, view - 16);
