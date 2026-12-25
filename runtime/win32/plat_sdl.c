@@ -2188,6 +2188,7 @@ static int menu_row, menu_quit_armed, menu_online;
 static enum ss_game_language menu_language = SS_LANG_UNCHOSEN;
 static int menu_language_error;
 static uint16_t menu_swallow;           /* buttons still held from the menu: not the game's until they are let go */
+typedef char settings_fit_their_bits[SET_COUNT <= 32 ? 1 : -1];
 static unsigned settings_changed;       /* one bit per setting the menu changed in this session */
 static long pictures, game_frames;      /* what the window has shown, and how many of those were new game frames */
 static int test_log;

@@ -58,6 +58,7 @@ void sub_08086860(void);        /* TaskPlayStoryIntroduction */
 void sub_08087A5C(void);        /* TaskDisplayCenteredSceneMessage */
 void sub_080887D4(void);        /* TaskPlayScriptedSpriteRouteSequence */
 void sub_0805E0C4(void);        /* TaskDialogueScriptWindow */
+uint32_t sub_080020F4(void);    /* the local player's number */
 void sub_0800232C(void);        /* TaskLanguageSelection, also the startup logo */
 void sub_08002694(void);        /* TaskTitleModeSelection */
 void sub_08002B70(void);        /* TaskSelectSavedCharacter, still present during character setup */
@@ -176,12 +177,12 @@ struct talk {
 
 static void talk_look(struct talk *talk)
 {
-    extern uint32_t sub_080020F4(void);
     uint32_t task = *(const uint32_t *)(uintptr_t)0x03001240u;
-    uint32_t pf = *(const uint32_t *)(uintptr_t)(0x03003CE0u + sub_080020F4() * 0x14Cu + 0x30u);
     int guard;
     memset(talk, 0, sizeof *talk);
-    talk->locked = ((*(const uint32_t *)(uintptr_t)0x03003478u >> 11) & 1) || (pf & 1);
+    talk->locked = (*(const uint32_t *)(uintptr_t)0x03003478u >> 11) & 1;
+    if (!talk->locked && ss_qol_fast_dialogs())     /* a boss's end holds only the player, not the event lock */
+        talk->locked = *(const uint32_t *)(uintptr_t)(0x03003CE0u + sub_080020F4() * 0x14Cu + 0x30u) & 1;
     for (guard = 0; task >= SS_EWRAM && task < SS_IWRAM + 0x8000 && guard < 64; guard++) {
         if (*(const uint32_t *)(uintptr_t)(task + 0x0C) == (uint32_t)(uintptr_t)sub_0805E0C4) {
             uint32_t state = *(const uint32_t *)(uintptr_t)(task + 0x74);
