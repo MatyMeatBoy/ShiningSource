@@ -12,10 +12,10 @@ void sub_08065504(int32_t x, int32_t y, int32_t value, int32_t colour, int32_t d
 int32_t sub_0801E4B0(void);                                     /* experience missing for the next level */
 uint32_t sub_08084200(const uint8_t *slots);                    /* what the three things in the forge would make */
 
-static const char letters[] = "ABCDEFGIKLMNOPRSTUVWXZabcdefghiklmnoprstuvwxz0123456789!%/";
+static const char letters[] = "ABCDEFGHIKLMNOPRSTUVWXZabcdefghiklmnoprstuvwxz0123456789!%/";
 static const uint8_t shapes[][5] = {
     {14,17,31,17,17}, {30,17,30,17,30}, {15,16,16,16,15}, {30,17,17,17,30}, {31,16,30,16,31}, {31,16,30,16,16},     /* A-F */
-    {15,16,19,17,15}, {14,4,4,4,14}, {17,18,28,18,17}, {16,16,16,16,31}, {17,27,21,17,17}, {17,25,21,19,17},        /* G I K-N */
+    {15,16,19,17,15}, {17,17,31,17,17}, {14,4,4,4,14}, {17,18,28,18,17}, {16,16,16,16,31}, {17,27,21,17,17}, {17,25,21,19,17},        /* G-I K-N */
     {14,17,17,17,14}, {30,17,30,16,16}, {30,17,30,18,17}, {15,16,14,1,30}, {31,4,4,4,4}, {17,17,17,17,14},          /* O P R-U */
     {17,17,17,10,4}, {17,17,21,27,17}, {17,10,4,10,17}, {31,2,4,8,31},                                              /* V-X Z */
     {0,14,18,18,13}, {16,30,17,17,30}, {0,14,16,16,14}, {2,14,18,18,14}, {14,17,31,16,14}, {6,8,30,8,8},            /* a-f */
@@ -69,23 +69,30 @@ static void make_tile(volatile uint32_t *tile, int which, uint32_t outline, uint
     }
 }
 
+/* It names the experience: a tall picture shows this row apart from the game's own. */
+const char *ss_qol_next_exp_word(void)
+{
+    return ss_game_text("EXP LEFT", "EXP REST", "EXP NOCH", "ESP MANC", "ESP FALT");
+}
+
 /* Status screen, right after the game writes the experience in row 1. */
 void ss_qol_next_exp_draw(void)
 {
     volatile uint16_t *map = (volatile uint16_t *)(uintptr_t)0x03005740u;
-    volatile uint32_t *tiles = (volatile uint32_t *)(uintptr_t)0x0600AE00u;
+    volatile uint32_t *tiles = (volatile uint32_t *)(uintptr_t)0x0600BE00u;       /* 16 tiles that screen leaves empty in every language */
     const char *word;
     uint32_t outline, ink;
     int32_t missing;
     int i;
     if (!ss_qol_next_exp())
         return;
-    word = ss_game_text("NEXT", "SUIV", "NOCH", "PROS", "PROX");
+    word = ss_qol_next_exp_word();
     label_colours(&outline, &ink);
-    for (i = 0; i < 4; i++) {
-        make_tile(tiles + i * 8, letter(word[i]), outline, ink);
-        map[2 * 32 + 17 + i] = (uint16_t)(0xF170 + i);
-    }
+    for (i = 0; word[i]; i++)
+        if (word[i] != ' ') {
+            make_tile(tiles + i * 8, letter(word[i]), outline, ink);
+            map[2 * 32 + 12 + i] = (uint16_t)(0xF1F0 + i);
+        }
     missing = sub_0801E4B0();
     sub_08065504(0x1C, 2, missing > 0 ? missing : 0, 2, 10);
 }

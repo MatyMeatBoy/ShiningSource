@@ -87,7 +87,10 @@ int main(void) {
     static const int made[] = { 0, 1, 5, 11, 17, 23 }, value[] = { 0, 50, 100, 300, 500, 99999 }, luck[] = { 0, 30000, 65534, 65535, 70000 };
     int m, v, l, f, i, k;
     ss_qol_next_exp_draw(); ss_qol_forge_draw(1, 0, 0, 0, 0, 0); ss_qol_forge_clear();  /* off: they touch nothing */
-    for (language = 0; language < SS_LANG_COUNT; language++)
+    for (language = 0; language < SS_LANG_COUNT; language++) {
+        const char *word = ss_qol_next_exp_word();
+        assert(strlen(word) <= 8);
+        for (; *word; word++) assert(*word == ' ' || letter(*word) >= 0);
         for (m = 0; m < 6; m++) for (v = 0; v < 6; v++) for (l = 0; l < 5; l++) for (f = 2; f < 4; f++) {
             char s[LINES][WIDTH + 1];
             ss_qol_forge_lines(s, f, 1, value[v], made[m], luck[l]);
@@ -95,6 +98,7 @@ int main(void) {
             assert(strchr(s[2], '%'));
             if (m == 2 && v == 3 && l == 3 && f == 3) printf("%s|%s|%s\n", s[0], s[1], s[2]);
         }
+    }
     return 0; }""")
         self.assertEqual(out[:5], ["Weapon L2|V300/500 |Favor100%", "Arme N2  |V300/500 |Grace100%", "Waffe S2 |W300/500 |Gunst100%",
                                    "Arma L2  |V300/500 |Stima100%", "Arma N2  |V300/500 |Favor100%"])
