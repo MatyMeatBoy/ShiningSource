@@ -139,7 +139,7 @@ int main(int argc, char **argv)
     int status, failures = 0;
     seen = mmap(NULL, sizeof *seen, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     setenv("SS_FBDEV", "/dev/null", 1);
-    setenv("SS_SMOOTH", "1", 0);
+    setenv("SS_PEAKS", "1", 0);
     if (!strcmp(how, "slack")) { slow = 8; return slack(); }
     for (int round = 0; round < 12; round++) {
         pid_t child;

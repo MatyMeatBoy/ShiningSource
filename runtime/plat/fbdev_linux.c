@@ -179,7 +179,7 @@ static unsigned long kms_age[KMS_AGES], kms_repeats, kms_tight_frames, kms_switc
 static unsigned kms_work_us, kms_calm;          /* the longest work of this stretch of frames, and its length */
 static int kms_low, kms_tight;
 static int kms_flying;                          /* flips the kernel has not completed yet */
-static int kms_spread;                          /* SS_SMOOTH=1: give the slack up a little in each frame */
+static int kms_spread;                          /* SS_PEAKS=1: give the slack up a little in each frame */
 static int kms_leaving, kms_closed;             /* one thread closes, once; and it is done */
 static volatile sig_atomic_t kms_crashed;
 static uint64_t clock_ns(void);
@@ -757,7 +757,7 @@ measured:
         goto refused;
     fb_period_ns = (uint64_t)(1e9 / hz);
     fb_refresh_hz = hz;
-    kms_spread = getenv("SS_SMOOTH") && getenv("SS_SMOOTH")[0] == '1';
+    kms_spread = getenv("SS_PEAKS") && getenv("SS_PEAKS")[0] == '1';
     kms_low = getenv("SS_LOW_LATENCY") && getenv("SS_LOW_LATENCY")[0] == '1';
     {
         pthread_condattr_t clock;

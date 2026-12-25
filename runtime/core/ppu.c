@@ -985,7 +985,7 @@ static void mark_lines(const uint16_t *e)
     }
 }
 
-static int windows_fast;         /* SS_SMOOTH=1: compose_plain also serves the rows with windows */
+static int windows_fast;         /* SS_PEAKS=1: compose_plain also serves the rows with windows */
 
 static void find_alternating(void)
 {
@@ -1000,7 +1000,7 @@ static void find_alternating(void)
 
     if (enabled < 0) {
         enabled = !(getenv("SS_FLICKER") && getenv("SS_FLICKER")[0] == '0');
-        windows_fast = getenv("SS_SMOOTH") && getenv("SS_SMOOTH")[0] == '1';
+        windows_fast = getenv("SS_PEAKS") && getenv("SS_PEAKS")[0] == '1';
     }
     frame_is_new = !frame_known || frame != frame_drawn;
     if (!frame_is_new)
