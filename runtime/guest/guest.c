@@ -173,6 +173,7 @@ static int guest_option(int which, int value)
     case SS_OPTION_QOL_TOWN_SPAWN: ss_qol_set_town_spawn(value); break;
     case SS_OPTION_QOL_STASH: ss_qol_set_stash(value); break;
     case SS_OPTION_BOSS_SUMMONS: ss_set_fix_boss_summons(value); break;
+    case SS_OPTION_QOL_COUNTER_FIX: ss_qol_set_counter_fix(value); break;
     case SS_OPTION_REMOTE_SFX:
         ss_remote_sfx_set_enabled(value);
         return ss_remote_sfx_enabled(); /* cached after setter: no host services */

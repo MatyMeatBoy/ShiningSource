@@ -289,3 +289,20 @@ void ss_qol_stash_tabs_before_flash_save(uint16_t *flash_tabs)
         has_personal_tabs = 1;
     }
 }
+
+/* Fix-QoL: Warrior Counter skill trigger on shield block (8% per level), off unless SS_QOL_COUNTER_FIX=1. */
+static int counter_fix_enabled = -1;
+
+void ss_qol_set_counter_fix(int on)
+{
+    counter_fix_enabled = on ? 1 : 0;
+}
+
+int ss_qol_counter_fix(void)
+{
+    if (counter_fix_enabled < 0) {
+        const char *text = getenv("SS_QOL_COUNTER_FIX");
+        counter_fix_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return counter_fix_enabled;
+}
