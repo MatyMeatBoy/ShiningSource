@@ -60,7 +60,8 @@ enum {
     SS_OPTION_BOSS_SUMMONS, /* ss_set_fix_boss_summons(value) */
     SS_OPTION_QOL_EVADE_FIX,/* ss_qol_set_evade_fix(value) */
     SS_OPTION_QOL_COUNTER_FIX,/* ss_qol_set_counter_fix(value) */
-    SS_OPTION_QOL_NEXT_EXP /* ss_qol_set_next_exp(value) */
+    SS_OPTION_QOL_NEXT_EXP,/* ss_qol_set_next_exp(value) */
+    SS_OPTION_QOL_QUICK_SWAP /* ss_qol_set_quick_swap(value) */
 };
 
 extern const uint32_t *ss_bridge;

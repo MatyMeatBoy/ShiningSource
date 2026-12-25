@@ -258,6 +258,8 @@ void ss_qol_set_counter_fix(int on);
 int ss_qol_counter_fix(void);
 void ss_qol_set_next_exp(int on);
 int ss_qol_next_exp(void);
+void ss_qol_set_quick_swap(int on);
+int ss_qol_quick_swap(void);
 int ss_fix_boss_summons(void);
 void ss_set_fix_boss_summons(int on);
 void ss_qol_set_stash(int on);

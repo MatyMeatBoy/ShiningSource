@@ -341,3 +341,21 @@ int ss_qol_next_exp(void)
     }
     return next_exp_enabled;
 }
+
+/* Instant L/R quick-bar swap on first press (even when the bar is closed), off unless
+ * SS_QOL_QUICK_SWAP=1 or enabled in Options. */
+static int quick_swap_enabled = -1;
+
+void ss_qol_set_quick_swap(int on)
+{
+    quick_swap_enabled = on ? 1 : 0;
+}
+
+int ss_qol_quick_swap(void)
+{
+    if (quick_swap_enabled < 0) {
+        const char *text = getenv("SS_QOL_QUICK_SWAP");
+        quick_swap_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return quick_swap_enabled;
+}
