@@ -18,20 +18,27 @@ static int credit_wanted(void)
 {
     const char *asked = getenv("SS_CREDITO_INTRO");
     static const char key[] = "credito_intro";
-    char line[256];
+    static char text[4096];
     int wanted = 0;
+    size_t size;
     FILE *file;
     if (asked)
         return asked[0] == '1';
     if ((file = fopen("shiningsource.ini", "rb")) == NULL)
         return 0;
-    while (fgets(line, sizeof line, file)) {
-        const char *equals = strchr(line, '=');
-        if (equals && (size_t)(ss_ini_key_end(line, equals) - line) == sizeof key - 1 && !memcmp(line, key, sizeof key - 1)) {
-            wanted = *ss_ini_value(equals) == '1';
-        }
-    }
+    /* (the game image's C library has neither fgets nor strchr) */
+    size = fread(text, 1, sizeof text - 1, file);
     fclose(file);
+    text[size] = 0;
+    for (const char *line = text; *line; line += *line == '\n') {
+        const char *equals = line;
+        while (*equals && *equals != '=' && *equals != '\n')
+            equals++;
+        if (*equals == '=' && (size_t)(ss_ini_key_end(line, equals) - line) == sizeof key - 1 && !memcmp(line, key, sizeof key - 1))
+            wanted = *ss_ini_value(equals) == '1';
+        for (line = equals; *line && *line != '\n'; line++)
+            ;
+    }
     return wanted;
 }
 
