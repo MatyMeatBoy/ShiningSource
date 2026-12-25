@@ -176,10 +176,12 @@ struct talk {
 
 static void talk_look(struct talk *talk)
 {
+    extern uint32_t sub_080020F4(void);
     uint32_t task = *(const uint32_t *)(uintptr_t)0x03001240u;
+    uint32_t pf = *(const uint32_t *)(uintptr_t)(0x03003CE0u + sub_080020F4() * 0x14Cu + 0x30u);
     int guard;
     memset(talk, 0, sizeof *talk);
-    talk->locked = (*(const uint32_t *)(uintptr_t)0x03003478u >> 11) & 1;
+    talk->locked = ((*(const uint32_t *)(uintptr_t)0x03003478u >> 11) & 1) || (pf & 1);
     for (guard = 0; task >= SS_EWRAM && task < SS_IWRAM + 0x8000 && guard < 64; guard++) {
         if (*(const uint32_t *)(uintptr_t)(task + 0x0C) == (uint32_t)(uintptr_t)sub_0805E0C4) {
             uint32_t state = *(const uint32_t *)(uintptr_t)(task + 0x74);

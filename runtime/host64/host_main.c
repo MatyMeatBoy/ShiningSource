@@ -257,6 +257,7 @@ void ss_qol_set_counter_fix(int on) { if (guest_option) guest_option(SS_OPTION_Q
 void ss_qol_set_next_exp(int on) { if (guest_option) guest_option(SS_OPTION_QOL_NEXT_EXP, on); }
 void ss_qol_set_quick_swap(int on) { if (guest_option) guest_option(SS_OPTION_QOL_QUICK_SWAP, on); }
 void ss_qol_set_forge(int on) { if (guest_option) guest_option(SS_OPTION_QOL_FORGE, on); }
+void ss_qol_set_fast_dialogs(int on) { if (guest_option) guest_option(SS_OPTION_QOL_FAST_DIALOGS, on); }
 void ss_set_fix_boss_summons(int on) { if (guest_option) guest_option(SS_OPTION_BOSS_SUMMONS, on); }
 void ss_remote_sfx_set_enabled(int on)
 {

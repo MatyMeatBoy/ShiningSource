@@ -687,17 +687,37 @@
   {
    "why": "Skip scene online, story sequences told in timed dialogue windows (runtime/core/scene.c): the declaration of the question the dialogue task asks the port.",
    "find": "struct Window0C4 { u8 pad[0x30]; u8 state; u8 index; };",
-   "replace": "int ss_skip_talk(void);\nstruct Window0C4 { u8 pad[0x30]; u8 state; u8 index; };"
+   "replace": "int ss_skip_talk(void);\nint ss_qol_fast_dialogs(void);\nextern u16 keysHeld0C4 asm(\"gUnk_03001308\");\nstruct Window0C4 { u8 pad[0x30]; u8 state; u8 index; };"
   },
   {
-   "why": "The same: a full page of a timed window waits 141 frames before it turns. While the skip every player voted for is under way the page turns at once (only timed windows: one the player dismisses with A, or a question, still waits for the player).",
+   "why": "The same: a full page of a timed window waits 141 frames before it turns. While the skip every player voted for is under way, or when Fast dialogs is enabled with A/B/Start held, the page turns at once.",
    "find": "            if (skip != 0 && hold++ > 0x8C) {",
-   "replace": "            if (skip != 0 && (hold++ > 0x8C || (task->timer >= 0 && ss_skip_talk()))) {"
+   "replace": "            if (skip != 0 && (hold++ > 0x8C || (task->timer >= 0 && (ss_skip_talk() || (ss_qol_fast_dialogs() && (keysHeld0C4 & 0xB)))))) {"
   },
   {
-   "why": "The same for the last page of a timed window, which counts its frames down before the window closes: it closes at once during that skip.",
+   "why": "The same for the last page of a timed window, which counts its frames down before the window closes: it closes at once during scene skip or Fast dialogs with A/B/Start held.",
    "find": "            if (task->timer-- <= 0) {",
-   "replace": "            if (task->timer-- <= 0 || ss_skip_talk()) {"
+   "replace": "            if (task->timer-- <= 0 || ss_skip_talk() || (ss_qol_fast_dialogs() && (keysHeld0C4 & 0xB))) {"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Fast dialogs (SS_QOL_FAST_DIALOGS / qol_fast_dialogs) is enabled, skip the per-character print delay.",
+   "find": "            if (--delay != 0xFF && (keys0C4 & 3) == 0)",
+   "replace": "            if (--delay != 0xFF && (keys0C4 & 3) == 0 && !ss_qol_fast_dialogs())"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Fast dialogs is enabled, print the full dialog line immediately (including timed cutscene/boss-end dialogs).",
+   "find": "            if (task->timer < 0 && (keys0C4 & 3) != 0) {",
+   "replace": "            if ((task->timer < 0 && (keys0C4 & 3) != 0) || ss_qol_fast_dialogs()) {"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Fast dialogs is enabled, holding A, B, or Start advances dialog pages.",
+   "find": "            } else {\n                if (keys0C4 & 1) {",
+   "replace": "            } else {\n                if ((keys0C4 & 1) || (ss_qol_fast_dialogs() && (keysHeld0C4 & 0xB))) {"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Fast dialogs is enabled, holding A, B, or Start closes normal dialog windows (without touching Yes/No choices).",
+   "find": "            if (task->timer == -1) {\n                if (keys0C4 & 1) {",
+   "replace": "            if (task->timer == -1) {\n                if ((keys0C4 & 1) || (ss_qol_fast_dialogs() && (keysHeld0C4 & 0xB))) {"
   }
  ],
  "code_08009088.c": [
