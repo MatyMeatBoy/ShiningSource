@@ -30,8 +30,11 @@ typedef char every_letter_has_a_shape[sizeof shapes / sizeof shapes[0] == sizeof
 
 static int letter(char c)
 {
-    const char *at = c ? strchr(letters, c) : NULL;
-    return at ? (int)(at - letters) : -1;
+    int i;
+    for (i = 0; letters[i]; i++)        /* the game image's C library has no strchr */
+        if (letters[i] == c)
+            return i;
+    return -1;
 }
 
 /* The outline's and the letter's colour, read from the tile of the screen's own label. */

@@ -1,6 +1,7 @@
 """The options that came from patrickksmdev's branches: off, the game is the cartridge's; on, they do what they say."""
 import glob
 import os
+import re
 import struct
 import subprocess
 import tempfile
@@ -97,6 +98,30 @@ int main(void) {
     return 0; }""")
         self.assertEqual(out[:5], ["Weapon L2|V300/500 |Favor100%", "Arme N2  |V300/500 |Grace100%", "Waffe S2 |W300/500 |Gunst100%",
                                    "Arma L2  |V300/500 |Stima100%", "Arma N2  |V300/500 |Favor100%"])
+
+    def test_evade_and_counter(self):
+        """The two conditions as they are built into the game, with the class, the skill and the die given by hand."""
+        gen = build.prepare("ss2", prefix=False, variant="qol-options") / "src"
+        evade = re.search(r"if\(roll20680\(\(s16 \*\)\(e\+0x206\),\(s16 \*\)\(p\+0x3A\)\).*\) \{", (gen / "code_0801E244.c").read_text(encoding="utf-8"))[0]
+        counter = re.search(r"\{ extern int ss_qol_counter_fix\(void\);.*\}", (gen / "code_0801AAF8.c").read_text(encoding="utf-8"))[0]
+        self.run_c(r"""
+#include <assert.h>
+typedef unsigned char u8; typedef unsigned short u16; typedef short s16; typedef int s32; typedef unsigned int u32;
+static int on, job, level, die, asked; static u8 inventory[256], *inv20680 = inventory, e[0x300], p[0x100];
+int ss_qol_evade_fix(void) { return on; } int ss_qol_counter_fix(void) { return on; }
+u32 sub_0801DE60(void) { return job; } u32 sub_080008C8(void) { return die; }
+u16 sub_0801E0AC(s32 a, s32 skill) { asked = skill; return level; }
+static int roll20680(s16 *a, s16 *b) { return 1; }
+static int hit(void) { """ + evade + r""" return 1; } return 0; }
+static int answer(void) { struct { u8 f17; } mod = { 0 }, *arg3 = &mod; s32 arg4 = 0; """ + counter + r""" return mod.f17; }
+int main(void) {
+    int i, missed = 0;
+    job = 5; level = 8; assert(hit()); assert(!asked);              /* off: nothing is even asked */
+    on = 1; for (die = 0; die < 100; die++) missed += !hit();
+    assert(missed == 32 && asked == 2);                             /* level 8, the highest: 32 of 100 */
+    level = 0; die = 0; assert(hit()); level = 8; job = 0; assert(hit());
+    assert(answer() == 64 && asked == 4); job = 5; assert(answer() == 0); job = 0; on = 0; assert(answer() == 0);
+    return 0; }""")
 
 
 if __name__ == "__main__":
