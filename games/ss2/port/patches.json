@@ -1090,6 +1090,16 @@
    "why": "Port fix (sub_080392B4): store currency reward amount into cmd_rec.amount (removedB).",
    "find": "removedB: value=10000;sends=0;out=data;kind=10;\n do{*out=kind;amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));",
    "replace": "removedB: value=10000;sends=0;out=data;kind=10;\n do{*out=kind;cmd_rec.amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): declare level cap helper for max-level dialogue check.",
+   "find": "#include \"global.h\"",
+   "replace": "#include \"global.h\"\nextern u32 ss_qol_level_cap_max_n(void);"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): align max-level message check with the active level cap.",
+   "find": "  if ((*((s32 *) (gUnk_030034E0 + 0x20))) > 0xC6)",
+   "replace": "  if ((*((s32 *) (gUnk_030034E0 + 0x20))) > (s32) ss_qol_level_cap_max_n())"
   }
  ],
  "code_0801E244.c": [
@@ -1097,6 +1107,21 @@
    "why": "Fix-QoL (runtime/core/qol.c, SS_QOL_EVADE_FIX, default off): original GBA bug left Brawler (class 5) skill 2 (Evade) unused; when enabled, grants skill(2) * 4% dodge chance on incoming enemy hits.",
    "find": "    if(roll20680((s16 *)(e+0x206),(s16 *)(p+0x3A))) {",
    "replace": "    extern int ss_qol_evade_fix(void);\n    if(roll20680((s16 *)(e+0x206),(s16 *)(p+0x3A)) && !(ss_qol_evade_fix() && sub_0801DE60()==5 && (u32)(sub_080008C8()%100)<(u32)(sub_0801E0AC((s32)(inv20680+0x30),2)*4))) {"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): declare level cap 300 helpers.",
+   "find": "#include \"global.h\"",
+   "replace": "#include \"global.h\"\nextern u32 ss_qol_level_cap_max_n(void);\nextern u32 ss_qol_exp_threshold(u32 level_n, const u32 *orig_table);"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Level cap 300 (SS_QOL_LEVEL_CAP / qol_level_cap) is enabled, extrapolate EXP thresholds past Lv 200 using the original curve.",
+   "find": "    return gUnk_0848FF54[idx] - p[7];",
+   "replace": "    return ss_qol_exp_threshold((u32) idx, gUnk_0848FF54) - p[7];"
+  },
+  {
+   "why": "Quality of life (runtime/core/qol.c): when Level cap 300 is enabled, allow leveling up to Lv 300 (n=299) with +4 stat points per level and +1 SP up to Lv 225 (224 SP total to max all 8 skills).",
+   "find": "    n = *(s32 *) (arg0 + 0x20);\n    if ((u32) n > 0xC6) {\n        return 0;\n    }\n    *(s32 *) (arg0 + 0x1C) += arg1;\n    limit = gUnk_0848FF54[n];\n    if (*(u32 *) (arg0 + 0x1C) < limit) {\n        return 0;\n    }\n    *(s32 *) (arg0 + 0x20) = n + 1;\n    *(u16 *) (arg0 + 0x1A) += 4;\n    *(u16 *) (arg0 + 0x30) += 1;",
+   "replace": "    n = *(s32 *) (arg0 + 0x20);\n    if ((u32) n > ss_qol_level_cap_max_n()) {\n        return 0;\n    }\n    *(s32 *) (arg0 + 0x1C) += arg1;\n    limit = ss_qol_exp_threshold((u32) n, gUnk_0848FF54);\n    if (*(u32 *) (arg0 + 0x1C) < limit) {\n        return 0;\n    }\n    *(s32 *) (arg0 + 0x20) = n + 1;\n    *(u16 *) (arg0 + 0x1A) += 4;\n    if ((u32) n < 224) {\n        *(u16 *) (arg0 + 0x30) += 1;\n    }"
   }
  ]
 }
