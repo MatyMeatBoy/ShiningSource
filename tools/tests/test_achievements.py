@@ -63,7 +63,12 @@ int main(int argc, char **argv) {
     if (strcmp(unlock_text(72497, "Something simple", "Give Jackie a Leather Hood"), "Algo sencillo\nDale a Jackie una Capucha de cuero")) return 15;
     if (strcmp(unlock_text(123, "Official fixture", "Memory condition"), "Official fixture\nMemory condition")) return 16;
     if (strcmp(unlock_heading(0), "Logro desbloqueado")) return 17;
+    /* the summary: the screen's language over the one the game started with, and that one while the screen has none yet */
+    start_language = SS_LANG_DE;
+    if (strcmp(note("e","f","d","i","s"), "s")) return 18;
     shown_language = SS_LANG_EN;
+    if (strcmp(note("e","f","d","i","s"), "d")) return 19;
+    start_language = SS_LANG_EN;
     rc_runtime_do_frame(&local_runtime,local_event,local_peek,NULL,NULL);
     if (notices != 1) return 6;
     { /* Re-earning on an account must still notify after an earlier local unlock. */

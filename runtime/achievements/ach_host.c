@@ -34,7 +34,7 @@
  *                            handhelds, ga36-env.sh / r36s-env.sh). Otherwise the account's set is only evaluated.
  *   SS_RA_SHARED_AUTH=file   Linux: another game's retroachievements.auth on the same card, used when SS_RA_DIR has
  *                            none (RetroAchievements tokens belong to the account, not to a game).
- *   SS_LANG=es               notices in Spanish.
+ *   SS_LANG=es               the status file in Spanish (notices follow the game's language).
  *   SS_RA_TEST_NOTICE=text   tests: show this as an unlocked achievement two seconds into the run, with the
  *                            image SS_RA_TEST_ICON (a PNG file) if given. #72483: that achievement of the set, as
  *                            its unlock would show it (nothing is recorded).
@@ -86,11 +86,14 @@ static const char *say(const char *english, const char *spanish_text)
     return spanish ? spanish_text : english;
 }
 
-/* A notice is read inside the game: in the game's language, whichever of its five was chosen (SS_LANG, in Spanish, first). */
+/* A notice is read inside the game: in the language on the screen. Until the game has set its own (the first frames, where
+ * the screen says English) it is the one the game starts with, read once: a choice made in Options holds from the next start. */
+static enum ss_game_language start_language;
+
 static const char *note(const char *en, const char *fr, const char *de, const char *it, const char *es)
 {
-    enum ss_game_language language = spanish ? SS_LANG_ES : ss_game_language_preference();
-    return ss_language_text(language == SS_LANG_UNCHOSEN ? SS_LANG_EN : language, en, fr, de, it, es);
+    enum ss_game_language shown = ss_game_language_from_id((unsigned)ss_plat_language());
+    return ss_language_text(shown != SS_LANG_EN ? shown : start_language, en, fr, de, it, es);
 }
 
 /* An unlock: the title and the description in the language on the screen, English where there is no translation. */
@@ -548,6 +551,7 @@ void ss_ach_start(const uint8_t *rom, size_t size)
     const char *text = getenv("SS_LANG"), *cheats = getenv("SS_CHEATS");
     rom_bytes = rom;
     rom_size = size;
+    start_language = ss_game_language_from_id((unsigned)ss_game_language_preference());
     spanish = text && text[0] == 'e' && text[1] == 's';
     rebel_run = cheats && cheats[0];            /* the rule of core/rebel.c */
     active = path_from_env("SS_RA_DIR", folder_utf8, sizeof folder_utf8);

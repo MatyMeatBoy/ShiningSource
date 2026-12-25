@@ -13,7 +13,8 @@ enum {
 struct canvas {
     uint32_t *pixels;
     const uint8_t *font;
-    int width, spanish;
+    int width;
+    enum ss_game_language language;
 };
 
 enum room_page { ROOM_CLOSED, ROOM_LIST, ROOM_NAME, ROOM_CONNECTING, ROOM_UNAVAILABLE, ROOM_IN_GAME, ROOM_UPDATE };
@@ -198,9 +199,10 @@ static void panel(const struct canvas *screen, int x, int y, int w, int h, uint3
     box(screen, x + 2, y + 2, w - 4, h - 4, fill);
 }
 
-static const char *wording(const struct canvas *screen, const char *english, const char *spanish)
+static const char *wording(const struct canvas *screen, const char *en, const char *fr, const char *de,
+                           const char *it, const char *es)
 {
-    return screen->spanish ? spanish : english;
+    return ss_language_text(screen->language, en, fr, de, it, es);
 }
 
 static unsigned next_letter(const char **label)
@@ -216,8 +218,9 @@ static unsigned next_letter(const char **label)
 
 static const uint8_t *glyph(const struct canvas *screen, unsigned ch)
 {
-    static const uint8_t accents[] = {0xc1, 0xc9, 0xcd, 0xd3, 0xda, 0xd1};
-    static const uint8_t cells[] = {0x61, 0x65, 0x69, 0x6d, 0x71, 0x75};
+    /* cells 0x60 on, the small letters 0x20 further; then the sharp s */
+    static const uint8_t accents[] = {0xc0, 0xc1, 0xc4, 0xc2, 0xc8, 0xc9, 0xcb, 0xca, 0xcc, 0xcd, 0xce, 0xcf,
+                                      0xd2, 0xd3, 0xd6, 0xd4, 0xd9, 0xda, 0xdc, 0xdb, 0xc7, 0xd1};
     if (ch >= 'A' && ch <= 'Z')
         return screen->font + (ch - 'A') * FONT_CELL;
     if (ch >= 'a' && ch <= 'z')
@@ -226,10 +229,16 @@ static const uint8_t *glyph(const struct canvas *screen, unsigned ch)
         return screen->font + (ch - '0' + 64) * FONT_CELL;
     for (unsigned i = 0; i < sizeof accents; i++) {
         if (ch == accents[i])
-            return screen->font + cells[i] * FONT_CELL;
+            return screen->font + (0x60 + i) * FONT_CELL;
         if (ch == accents[i] + 0x20u)
-            return screen->font + (cells[i] + 0x20) * FONT_CELL;
+            return screen->font + (0x80 + i) * FONT_CELL;
     }
+    if (ch == 0xdf)
+        return screen->font + 0x76 * FONT_CELL;
+    if (ch == '/')
+        return screen->font + 0x4a * FONT_CELL;
+    if (ch == '\'')
+        return screen->font + 0x1f * FONT_CELL;
     return NULL;
 }
 
@@ -254,6 +263,17 @@ static int glyph_edges(const uint8_t *cell, int *left, int *top, int *bottom)
             }
     *left = first;
     return last >= first ? last - first + 1 : 0;
+}
+
+static int text_columns(const struct canvas *screen, const char *label)
+{
+    int width = 0, left, top = 16, bottom = -1;
+    while (*label) {
+        unsigned letter = next_letter(&label);
+        int columns = letter == '-' ? 5 : glyph_edges(glyph(screen, letter), &left, &top, &bottom);
+        width += columns > 1 ? columns - 1 : columns;
+    }
+    return width + 1;
 }
 
 static void text(const struct canvas *screen, int center, int middle, const char *label, uint32_t color)
@@ -315,36 +335,72 @@ static void public_room_label(const struct canvas *screen, const char *id, const
                               int players, char *out, size_t size)
 {
     if (title && title[0]) {
-        snprintf(out, size, wording(screen, "%s    %d of 4", "%s    %d de 4"), title, players);
+        snprintf(out, size, wording(screen, "%s    %d of 4", "%s    %d sur 4", "%s    %d von 4", "%s    %d di 4", "%s    %d de 4"), title, players);
         return;
     }
-    static const char *const places[][2] = {
-        {"Fort", "Fuerte"}, {"Gate", "Puerta"}, {"Hall", "Salón"}, {"Tower", "Torre"},
-        {"Camp", "Campamento"}, {"Keep", "Castillo"}, {"Shrine", "Santuario"}, {"Bridge", "Puente"}
+    /* a public room without a name of its own; the trees of French, Italian and Spanish with their article */
+    static const char *const places[][SS_LANG_COUNT] = {
+        {"Fort", "Fort", "fort", "Forte", "Fuerte"},
+        {"Gate", "Porte", "tor", "Porta", "Puerta"},
+        {"Hall", "Salle", "halle", "Sala", "Salón"},
+        {"Tower", "Tour", "turm", "Torre", "Torre"},
+        {"Camp", "Camp", "lager", "Campo", "Campo"},
+        {"Keep", "Donjon", "burg", "Rocca", "Castillo"},
+        {"Shrine", "Temple", "schrein", "Tempio", "Templo"},
+        {"Bridge", "Pont", "brücke", "Ponte", "Puente"}
     };
-    static const char *const trees[][2] = {
-        {"Cedar", "Cedro"}, {"Pine", "Pino"}, {"Oak", "Roble"}, {"Elm", "Olmo"},
-        {"Ash", "Fresno"}, {"Yew", "Tejo"}, {"Alder", "Aliso"}, {"Maple", "Arce"},
-        {"Birch", "Abedul"}, {"Willow", "Sauce"}, {"Fir", "Abeto"}, {"Larch", "Alerce"},
-        {"Poplar", "Álamo"}, {"Cypress", "Ciprés"}, {"Hazel", "Avellano"}, {"Walnut", "Nogal"}
+    static const char *const trees[][SS_LANG_COUNT] = {
+        {"Cedar", "du Cèdre", "Zedern", "del Cedro", "del Cedro"},
+        {"Pine", "du Pin", "Kiefern", "del Pino", "del Pino"},
+        {"Oak", "du Chêne", "Eichen", "del Rovere", "del Roble"},
+        {"Elm", "de l'Orme", "Ulmen", "dell'Olmo", "del Olmo"},
+        {"Ash", "du Frêne", "Eschen", "del Frassino", "del Fresno"},
+        {"Yew", "de l'If", "Eiben", "del Tasso", "del Tejo"},
+        {"Alder", "de l'Aulne", "Erlen", "dell'Ontano", "del Aliso"},
+        {"Maple", "de l'Érable", "Ahorn", "dell'Acero", "del Arce"},
+        {"Birch", "du Bouleau", "Birken", "del Faggio", "del Abedul"},
+        {"Willow", "du Saule", "Weiden", "del Salice", "del Sauce"},
+        {"Fir", "du Sapin", "Tannen", "dell'Abete", "del Abeto"},
+        {"Larch", "du Mélèze", "Lärchen", "del Larice", "del Alerce"},
+        {"Poplar", "du Peuplier", "Pappel", "del Pioppo", "del Álamo"},
+        {"Cypress", "du Cyprès", "Zypressen", "del Cipresso", "del Ciprés"},
+        {"Hazel", "du Noisetier", "Hasel", "del Nocciolo", "del Avellano"},
+        {"Walnut", "du Noyer", "Walnuss", "del Noce", "del Nogal"}
     };
-    static const char *const colours[][2] = {
-        {"Silver", "Plateado"}, {"Golden", "Dorado"}, {"White", "Blanco"}, {"Copper", "Cobrizo"},
-        {"Red", "Rojo"}, {"Green", "Verde"}, {"Blue", "Azul"}, {"Grey", "Gris"},
-        {"Black", "Negro"}, {"Amber", "Ámbar"}, {"Violet", "Violeta"}, {"Ivory", "Marfil"},
-        {"Jade", "Jade"}, {"Bronze", "Bronce"}, {"Pearl", "Perla"}, {"Ochre", "Ocre"}
+    static const char *const colours[][SS_LANG_COUNT] = {
+        {"Silver", "Argenté", "Silber", "Argentato", "Plateado"},
+        {"Golden", "Doré", "Gold", "Dorato", "Dorado"},
+        {"White", "Blanc", "Weiß", "Bianco", "Blanco"},
+        {"Copper", "Cuivré", "Kupfer", "Ramato", "Cobrizo"},
+        {"Red", "Rouge", "Rot", "Rosso", "Rojo"},
+        {"Green", "Vert", "Grün", "Verde", "Verde"},
+        {"Blue", "Bleu", "Blau", "Blu", "Azul"},
+        {"Grey", "Gris", "Grau", "Grigio", "Gris"},
+        {"Black", "Noir", "Schwarz", "Nero", "Negro"},
+        {"Amber", "Ambré", "Bernstein", "Ambrato", "Ámbar"},
+        {"Violet", "Violet", "Violett", "Viola", "Violeta"},
+        {"Ivory", "Ivoire", "Elfenbein", "Avorio", "Marfil"},
+        {"Jade", "Jade", "Jade", "Giada", "Jade"},
+        {"Bronze", "Bronze", "Bronze", "Bronzeo", "Bronce"},
+        {"Pearl", "Nacré", "Perlen", "Perlato", "Perla"},
+        {"Ochre", "Ocre", "Ocker", "Ocra", "Ocre"}
     };
     uint32_t label = 0;
     for (int n = 0; n < SS_ROOM_CODE_LENGTH; ++n)
         label = label * 37u + (unsigned char)id[n];
-    int lang = screen->spanish;
+    int lang = screen->language;
     const char *place = places[(label >> 8) & 7][lang];
     const char *tree = trees[(label >> 4) & 15][lang];
     const char *colour = colours[label & 15][lang];
-    if (lang)
-        snprintf(out, size, "%s del %s %s    %d de 4", place, tree, colour, players);
+    const char *form = lang == SS_LANG_DE ? "%s-%s%s" : "%s %s %s";
+    char name[72];
+    if (lang == SS_LANG_EN || lang == SS_LANG_DE)
+        snprintf(name, sizeof name, form, colour, tree, place);
     else
-        snprintf(out, size, "%s %s %s    %d of 4", colour, tree, place, players);
+        snprintf(name, sizeof name, form, place, tree, colour);
+    snprintf(out, size, wording(screen, "%s    %d of 4", "%s    %d sur 4", "%s    %d von 4", "%s    %d di 4", "%s    %d de 4"), name, players);
+    if (text_columns(screen, out) > (screen->width > 300 ? 250 : 198))         /* its row in the list */
+        snprintf(out, size, "%s  %d/4", name, players);
 }
 
 static void draw_room_menu(const struct canvas *screen)
@@ -357,7 +413,8 @@ static void draw_room_menu(const struct canvas *screen)
     background(screen);
     panel(screen, left, 9, wide, 22, copper, 0xff203940u);
     text(screen, middle, 20, room_menu.page == ROOM_NAME ?
-         wording(screen, "Room name", "Nombre de sala") : "LOBBY", gold);
+         wording(screen, "Room name", "Nom du salon", "Name des Raums", "Nome della stanza", "Nombre de sala") :
+         wording(screen, "LOBBY", "SALONS", "LOBBY", "STANZE", "SALAS"), gold);
     if (room_menu.page == ROOM_NAME) {
         panel(screen, left + 9, 34, wide - 18, 18, copper, 0xff182f36u);
         text(screen, middle, 42, room_menu.title_length ? room_menu.title : "ShiningSource-01",
@@ -367,11 +424,11 @@ static void draw_room_menu(const struct canvas *screen)
             int current = room_menu.key == i;
             panel(screen, x, y, 22, 13, current ? gold : copper, current ? 0xff35534eu : 0xff213a40u);
             char letter[2] = { room_keys[i], '\0' };
-            text(screen, x + 11, y + 6, room_keys[i] == ' ' ? wording(screen, "Sp", "Esp") : letter,
+            text(screen, x + 11, y + 6, room_keys[i] == ' ' ? wording(screen, "Sp", "Esp", "Leer", "Spz", "Esp") : letter,
                  current ? gold : white);
         }
-        text(screen, middle, 132, wording(screen, "A Letter    L Erase", "A Letra    L Borrar"), white);
-        text(screen, middle, 146, wording(screen, "Start Create    B Back", "Start Crear    B Atrás"), white);
+        text(screen, middle, 132, wording(screen, "A Letter    L Erase", "A Lettre    L Effacer", "A Buchstabe    L Löschen", "A Lettera    L Cancella", "A Letra    L Borrar"), white);
+        text(screen, middle, 146, wording(screen, "Start Create    B Back", "Start Créer    B Retour", "Start Erstellen    B Zurück", "Start Crea    B Indietro", "Start Crear    B Atrás"), white);
         return;
     }
     if (room_menu.page == ROOM_LIST) {
@@ -379,11 +436,11 @@ static void draw_room_menu(const struct canvas *screen)
         if (room_menu.count >= 0) {
             panel(screen, left + 9, 33, wide - 18, 20,
                   room_menu.position == 0 ? gold : copper, room_menu.position == 0 ? selected : normal);
-            text(screen, middle, 43, wording(screen, "Create room", "Crear sala"), room_menu.position == 0 ? gold : white);
+            text(screen, middle, 43, wording(screen, "Create room", "Créer un salon", "Raum erstellen", "Crea stanza", "Crear sala"), room_menu.position == 0 ? gold : white);
         }
         for (int i = 0; i < room_menu.count; ++i) {
             const struct ss_lobby_room *entry = &room_menu.rooms[i];
-            char line[52];
+            char line[80];
             public_room_label(screen, entry->id, entry->title, entry->players, line, sizeof line);
             int current = room_menu.position == i + 1;
             int y = 54 + i * 20;
@@ -391,27 +448,27 @@ static void draw_room_menu(const struct canvas *screen)
             text(screen, middle, y + 9, line, current ? gold : white);
         }
         if (room_menu.count <= 0) {
-            const char *status = room_menu.count == 0 ? wording(screen, "No open rooms", "No hay salas abiertas") :
-                room_menu.count == -1 ? wording(screen, "Looking for rooms", "Buscando salas") :
-                room_menu.count == -3 ? wording(screen, "Update from the launcher", "Actualiza desde el launcher") :
-                room_menu.count == -4 ? wording(screen, "Lobby server needs an update", "El servidor del lobby necesita actualizarse") :
-                    wording(screen, "Lobby server unavailable", "Servidor del lobby no disponible");
+            const char *status = room_menu.count == 0 ? wording(screen, "No open rooms", "Aucun salon ouvert", "Keine offenen Räume", "Nessuna stanza aperta", "No hay salas abiertas") :
+                room_menu.count == -1 ? wording(screen, "Looking for rooms", "Recherche de salons", "Räume werden gesucht", "Ricerca di stanze", "Buscando salas") :
+                room_menu.count == -3 ? wording(screen, "This version is too old", "Cette version est trop ancienne", "Diese Version ist zu alt", "Questa versione è troppo vecchia", "Esta versión es muy antigua") :
+                room_menu.count == -4 ? wording(screen, "The server needs an update", "Le serveur doit être mis à jour", "Der Server braucht ein Update", "Il server va aggiornato", "El servidor necesita actualizarse") :
+                    wording(screen, "Lobby server unavailable", "Serveur indisponible", "Server nicht erreichbar", "Server non disponibile", "Servidor no disponible");
             text(screen, middle, 83, status, white);
         }
         text(screen, middle, 144, room_menu.count < 0 && !room_menu.pages ?
-            wording(screen, "B Back", "B Atrás") : room_menu.next || room_menu.pages ?
-            wording(screen, "A Select   Left Right Page   B Back", "A Elegir   Izq Der Página   B Atrás") :
-            wording(screen, "A Select    B Back", "A Elegir    B Atrás"), white);
+            wording(screen, "B Back", "B Retour", "B Zurück", "B Indietro", "B Atrás") : room_menu.next || room_menu.pages ?
+            wording(screen, "A Select   Left Right Page   B Back", "A Choisir   Gauche Droite Page   B Retour", "A Wählen   Links Rechts Seite   B Zurück", "A Scegli   Sin Des Pagina   B Indietro", "A Elegir   Izq Der Página   B Atrás") :
+            wording(screen, "A Select    B Back", "A Choisir    B Retour", "A Wählen    B Zurück", "A Scegli    B Indietro", "A Elegir    B Atrás"), white);
         return;
     }
 
     panel(screen, left, 47, wide, 68, copper, 0xff203c44u);
-    const char *status = room_menu.page == ROOM_CONNECTING ? wording(screen, "Connecting to relay", "Conectando al servidor") :
-        room_menu.page == ROOM_IN_GAME ? wording(screen, "Room already playing", "Sala ya en juego") :
-        room_menu.page == ROOM_UPDATE ? wording(screen, "Update from the launcher", "Actualiza desde el launcher") :
-        wording(screen, "Room unavailable", "Sala no disponible");
+    const char *status = room_menu.page == ROOM_CONNECTING ? wording(screen, "Connecting to relay", "Connexion au serveur", "Verbindung zum Server", "Connessione al server", "Conectando al servidor") :
+        room_menu.page == ROOM_IN_GAME ? wording(screen, "Room already playing", "Partie déjà en cours", "Raum spielt bereits", "Partita già in corso", "Sala ya en juego") :
+        room_menu.page == ROOM_UPDATE ? wording(screen, "This version is too old", "Cette version est trop ancienne", "Diese Version ist zu alt", "Questa versione è troppo vecchia", "Esta versión es muy antigua") :
+        wording(screen, "Room unavailable", "Salon indisponible", "Raum nicht verfügbar", "Stanza non disponibile", "Sala no disponible");
     text(screen, middle, 81, status, room_menu.page == ROOM_CONNECTING ? white : 0xfff0ac86u);
-    text(screen, middle, 139, wording(screen, "B Back", "B Atrás"), white);
+    text(screen, middle, 139, wording(screen, "B Back", "B Retour", "B Zurück", "B Indietro", "B Atrás"), white);
 }
 
 /* Animation 8 is the front-facing pose used by the original save-slot screen. Like sub_08007CF0,
@@ -482,8 +539,11 @@ static int character(const struct canvas *screen, int center, int feet, int clas
 
 int ss_link_screen_draw(uint32_t *pixels, int width)
 {
-    static const char *const phase[][2] = {{"Open", "Libre"}, {"Linked", "En línea"}, {"Save slot", "Ranura"},
-        {"Creating", "Creando"}, {"Ready", "Listo"}, {"In game", "Jugando"}, {"Rejoining", "Vuelve"}};
+    static const char *const phase[][SS_LANG_COUNT] = {
+        {"Open", "Libre", "Frei", "Libero", "Libre"}, {"Linked", "Relié", "Online", "Collegato", "En línea"},
+        {"Save slot", "Fichier", "Datei", "File", "Ranura"}, {"Creating", "Création", "Erstellt", "Crea", "Creando"},
+        {"Ready", "Prêt", "Bereit", "Pronto", "Listo"}, {"In game", "En jeu", "Im Spiel", "In gioco", "Jugando"},
+        {"Rejoining", "Revient", "Zurück", "Rientra", "Vuelve"}};
     static const uint32_t phase_color[] = {0xff778f8du, 0xff85c3c6u, 0xfff1cc86u, 0xfff1cc86u,
                                            0xffb7e4a5u, 0xffb7e4a5u, 0xffdd986cu};
     if (room_menu.page == ROOM_CLOSED && !ss_net_roster_lobby())
@@ -494,7 +554,7 @@ int ss_link_screen_draw(uint32_t *pixels, int width)
     const uint8_t *font = resource(4, 0, FONT_CELL * FONT_GLYPHS);
     if (!font)
         return 0;
-    struct canvas screen = { pixels, font, width, ss_game_language_current() == SS_LANG_ES };
+    struct canvas screen = { pixels, font, width, ss_game_language_current() };
     if (room_menu.page != ROOM_CLOSED) {
         draw_room_menu(&screen);
         return 1;
@@ -521,13 +581,13 @@ int ss_link_screen_draw(uint32_t *pixels, int width)
 
     background(&screen);
 
-    char room[52];
+    char room[80];
     const char *public_id = ss_net_lobby_room_id();
     if (public_id)
         public_room_label(&screen, public_id, ss_net_lobby_room_title(), occupied, room, sizeof room);
     else
-        snprintf(room, sizeof room, wording(&screen, "%d of 4 linked", "%d de 4 en línea"), occupied);
-    text(&screen, width / 2, 19, "LOBBY", gold);
+        snprintf(room, sizeof room, wording(&screen, "%d of 4 linked", "%d sur 4 connectés", "%d von 4 verbunden", "%d di 4 collegati", "%d de 4 en línea"), occupied);
+    text(&screen, width / 2, 19, wording(&screen, "LOBBY", "SALONS", "LOBBY", "STANZE", "SALAS"), gold);
     text(&screen, width / 2, 35, room, white);
 
     for (int i = 0; i < 4; i++) {
@@ -546,18 +606,19 @@ int ss_link_screen_draw(uint32_t *pixels, int width)
             box(&screen, center - 2, 67, 4, 2, pip);
             box(&screen, center - 2, 75, 4, 2, pip);
         }
-        char player[12];
-        snprintf(player, sizeof player, wording(&screen, "Player %d", card < 65 ? "J %d" : "Jugador %d"), i + 1);
-        const char *name = seat->local ? wording(&screen, "You", "Tú") :
-                           i == 0 ? wording(&screen, "Host", "Creador") : player;
+        char player[16];
+        snprintf(player, sizeof player, wording(&screen, "Player %d", card < 65 ? "J %d" : "Joueur %d", card < 65 ? "Sp %d" : "Spieler %d",
+                                                        card < 65 ? "G %d" : "Giocatore %d", card < 65 ? "J %d" : "Jugador %d"), i + 1);
+        const char *name = seat->local ? wording(&screen, "You", "Toi", "Du", "Tu", "Tú") :
+                           i == 0 ? wording(&screen, "Host", "Hôte", "Host", "Host", "Creador") : player;
         text(&screen, center, 102, name, seat->local ? gold : white);
-        text(&screen, center, 116, phase[stage][screen.spanish], phase_color[stage]);
+        text(&screen, center, 116, phase[stage][screen.language], phase_color[stage]);
     }
 
-    const char *action = wording(&screen, "Waiting for host    B Back", "Esperando al anfitrión    B Atrás");
+    const char *action = wording(&screen, "Waiting for host    B Back", "Attente de l'hôte    B Retour", "Warten auf den Host    B Zurück", "In attesa dell'host    B Indietro", "Esperando al anfitrión    B Atrás");
     if (seats[0].local)
-        action = ss_net_roster_can_start() ? wording(&screen, "A Start    B Back", "A Jugar    B Atrás") :
-                 wording(&screen, "Waiting for players    B Back", "Esperando jugadores    B Atrás");
+        action = ss_net_roster_can_start() ? wording(&screen, "A Start    B Back", "A Jouer    B Retour", "A Start    B Zurück", "A Gioca    B Indietro", "A Jugar    B Atrás") :
+                 wording(&screen, "Waiting for players    B Back", "Attente de joueurs    B Retour", "Warten auf Spieler    B Zurück", "In attesa di giocatori    B Indietro", "Esperando jugadores    B Atrás");
     panel(&screen, left, 132, content, 16, copper, 0xff182f36u);
     text(&screen, width / 2, 140, action, white);
     return 1;

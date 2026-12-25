@@ -116,10 +116,12 @@ int main(void)
         check(create_named, sizeof create_named / sizeof *create_named, 1, 1, SS_ROOM_READY, 0, 1);
         check(join, sizeof join / sizeof *join, 0, 1, SS_ROOM_READY, 0, 1);
         check(paged, sizeof paged / sizeof *paged, 0, 1, SS_ROOM_READY, 0, 2);
-        *(uint32_t *)(uintptr_t)0x03003470 = SS_LANG_ES;
-        check(missing, sizeof missing / sizeof *missing, 0, 0, SS_ROOM_UNAVAILABLE, 1, 2);
-        check(missing, sizeof missing / sizeof *missing, 0, 0, SS_ROOM_ACTIVE, 1, 2);
-        check(missing, sizeof missing / sizeof *missing, 0, 0, SS_ROOM_UPDATE, 1, 2);
+        for (int language = SS_LANG_EN; language < SS_LANG_COUNT; ++language) {
+            *(uint32_t *)(uintptr_t)0x03003470 = language;
+            check(missing, sizeof missing / sizeof *missing, 0, 0, SS_ROOM_UNAVAILABLE, 1, 2);
+            check(missing, sizeof missing / sizeof *missing, 0, 0, SS_ROOM_ACTIVE, 1, 2);
+            check(missing, sizeof missing / sizeof *missing, 0, 0, SS_ROOM_UPDATE, 1, 2);
+        }
         const unsigned update[] = { 0, A, B };
         directory_count = -3;
         input = update;
