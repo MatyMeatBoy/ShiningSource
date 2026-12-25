@@ -1036,5 +1036,12 @@
    "find": "removedB: value=10000;sends=0;out=data;kind=10;\n do{*out=kind;amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));",
    "replace": "removedB: value=10000;sends=0;out=data;kind=10;\n do{*out=kind;cmd_rec.amount=value;emit392B4(out);sends++;}while(sends<count392B4(1));"
   }
+ ],
+ "code_0801E244.c": [
+  {
+   "why": "Fix-QoL (runtime/core/qol.c, SS_QOL_EVADE_FIX, default off): original GBA bug left Brawler (class 5) skill 2 (Evade) unused; when enabled, grants skill(2) * 4% dodge chance on incoming enemy hits.",
+   "find": "    if(roll20680((s16 *)(e+0x206),(s16 *)(p+0x3A))) {",
+   "replace": "    extern int ss_qol_evade_fix(void);\n    if(roll20680((s16 *)(e+0x206),(s16 *)(p+0x3A)) && !(ss_qol_evade_fix() && sub_0801DE60()==5 && (u32)(sub_080008C8()%100)<(u32)(sub_0801E0AC((s32)(inv20680+0x30),2)*4))) {"
+  }
  ]
 }

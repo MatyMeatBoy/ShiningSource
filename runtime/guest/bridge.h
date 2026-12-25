@@ -57,7 +57,8 @@ enum {
                                a rebased image keeps them); an image without the option answers 0 */
     SS_OPTION_QOL_TOWN_SPAWN, /* ss_qol_set_town_spawn(value) */
     SS_OPTION_QOL_STASH,    /* ss_qol_set_stash(value) */
-    SS_OPTION_BOSS_SUMMONS  /* ss_set_fix_boss_summons(value) */
+    SS_OPTION_BOSS_SUMMONS, /* ss_set_fix_boss_summons(value) */
+    SS_OPTION_QOL_EVADE_FIX /* ss_qol_set_evade_fix(value) */
 };
 
 extern const uint32_t *ss_bridge;
