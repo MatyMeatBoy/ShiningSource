@@ -21,9 +21,9 @@
    "replace": "#include \"global.h\"\n#include \"shiningsource/roster.h\"\n#include \"shiningsource/language.h\""
   },
   {
-   "why": "Keep the original first-start language selector. With a saved language the whole scene is passed over: its picture, its fades and the confirmation sound. The logo has faded out by then, as the selector has when it ends.",
+   "why": "Keep the original first-start language selector. With a saved language the whole scene is passed over: its picture, its fades and the confirmation sound. The logo has faded out by then, as the selector has when it ends. On that black goes the port's credit, if the settings ask for it (runtime/core/credit.c).",
    "find": "    sub_0800BCDC(0x4A, 1, 0x06000000, 0U, 0x10U);\n    spriteInitMenu000(",
-   "replace": "    int preferred_language = ss_game_language_start_menu();\n    if (preferred_language >= 0) {\n        var_r4_2 = (u32)preferred_language;\n    } else {\n    sub_0800BCDC(0x4A, 1, 0x06000000, 0U, 0x10U);\n    spriteInitMenu000("
+   "replace": "    {\n        extern void ss_intro_credit_start(void);\n        extern int ss_intro_credit_step(int);\n        for (ss_intro_credit_start(); ss_intro_credit_step((pressedMenu000 & 0x3FF) != 0); )\n            sub_080003F0();\n    }\n    int preferred_language = ss_game_language_start_menu();\n    if (preferred_language >= 0) {\n        var_r4_2 = (u32)preferred_language;\n    } else {\n    sub_0800BCDC(0x4A, 1, 0x06000000, 0U, 0x10U);\n    spriteInitMenu000("
   },
   {
    "why": "Remember the language only after the player confirms it or the cartridge accepts an existing selection.",
