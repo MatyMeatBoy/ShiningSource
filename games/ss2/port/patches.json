@@ -202,6 +202,11 @@
    "why": "Hand-encoded Thumb: r0 |= 16; r1 = -9; r0 &= r1. Sets bit 4 and clears bit 3.",
    "find": "asm volatile(\"movs r1, #16\\n\\t.hword 0x4308\\n\\tmovs r1, #9\\n\\t.hword 0x4249\\n\\t.hword 0x4008\" : \"+r\"(value) : : \"r1\", \"memory\");",
    "replace": "value = (value | 16) & ~8u;"
+  },
+  {
+   "why": "Fix-QoL (runtime/core/qol.c, SS_QOL_COUNTER_FIX, default off): original GBA bug never wrote Warrior (class 0) skill 4 (Counter) to arg3->f17 (player+0x6F), leaving the guard-counter check in sub_08020680 dead. When enabled, populates it alongside Guard using the same * 8 scaling when a shield is equipped.",
+   "find": "            arg3->f16 += BA74_atk(w, arg4);",
+   "replace": "            arg3->f16 += BA74_atk(w, arg4);\n            { extern int ss_qol_counter_fix(void); if (ss_qol_counter_fix() && sub_0801DE60() == 0) arg3->f17 += (u8)(sub_0801E0AC(arg4, 4) * 8); }"
   }
  ],
  "code_08001A50.c": [
