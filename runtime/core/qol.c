@@ -49,6 +49,7 @@ uint16_t ss_qol_scripted(unsigned long mask)
 }
 
 static void ss_qol_stash_sync(void);
+static void ss_qol_cards_sync(void);
 
 /* Once per frame: the buttons held, extra ones included; returns the console's buttons the game is given. */
 uint16_t ss_qol_keys(uint16_t held)
@@ -57,6 +58,7 @@ uint16_t ss_qol_keys(uint16_t held)
     uint16_t given = held & 0x03FF;
     int bar;
     ss_qol_stash_sync();
+    ss_qol_cards_sync();
     for (bar = 0; bar < 2; bar++) {
         if (held & key[bar])
             back[bar] = 0;                          /* the real button: forwards, as in the game */
@@ -394,4 +396,109 @@ int ss_qol_fast_dialogs(void)
         fast_dialogs_enabled = (text && text[0] == '1') ? 1 : 0;
     }
     return fast_dialogs_enabled;
+}
+
+/* Global monster card collection (145 bytes at +0xC10), off unless SS_QOL_CARDS=1 or enabled in Options. */
+enum { CARDS_MAX = 0x91 };
+static int cards_enabled = -1;
+static int pending_cards_sync;
+static uint8_t *active_cards;
+static uint32_t active_cards_size;
+
+static void ss_qol_cards_sync(void)
+{
+    if (pending_cards_sync) {
+        pending_cards_sync = 0;
+        if (active_cards && active_cards_size > 0)
+            ss_qol_cards_load(active_cards, active_cards_size);
+    }
+}
+
+void ss_qol_set_cards(int on)
+{
+    int next = on ? 1 : 0;
+    cards_enabled = next;
+    if (next && active_cards && active_cards_size > 0)
+        pending_cards_sync = 1;
+}
+
+int ss_qol_cards(void)
+{
+    if (cards_enabled < 0) {
+        const char *text = getenv("SS_QOL_CARDS");
+        cards_enabled = (text && text[0] == '1') ? 1 : 0;
+    }
+    return cards_enabled;
+}
+
+static int read_cards_file(const char *path, uint8_t *out, uint32_t size)
+{
+    FILE *file = fopen(path, "rb");
+    size_t got;
+    if (!file)
+        return 0;
+    got = fread(out, 1, size, file);
+    fclose(file);
+    return got == size;
+}
+
+void ss_qol_cards_load(uint8_t *cards, uint32_t size)
+{
+    char path[616], backup[620];
+    uint8_t disk[CARDS_MAX];
+    uint32_t i;
+    if (!cards || size == 0 || size > CARDS_MAX)
+        return;
+    active_cards = cards;
+    active_cards_size = size;
+    if (!ss_qol_cards())
+        return;
+    snprintf(path, sizeof path, "%s.cards", ss_flash_get_path());
+    snprintf(backup, sizeof backup, "%s.cards.bak", ss_flash_get_path());
+    if (!read_cards_file(path, disk, size)) {
+        if (read_cards_file(backup, disk, size))
+            fprintf(stderr, "cards: %s was missing or incomplete, the previous cards were loaded\n", path);
+        else
+            return;
+    }
+    for (i = 0; i < size; i++)
+        if (disk[i] > cards[i])
+            cards[i] = disk[i];
+}
+
+void ss_qol_cards_save(const uint8_t *cards, uint32_t size)
+{
+    char path[616], temporary[620], backup[620];
+    uint8_t merged[CARDS_MAX];
+    uint32_t i;
+    FILE *file;
+    int complete;
+    if (!ss_qol_cards() || !cards || size == 0 || size > CARDS_MAX)
+        return;
+    memcpy(merged, cards, size);
+    snprintf(path, sizeof path, "%s.cards", ss_flash_get_path());
+    snprintf(temporary, sizeof temporary, "%s.cards.tmp", ss_flash_get_path());
+    snprintf(backup, sizeof backup, "%s.cards.bak", ss_flash_get_path());
+    {
+        uint8_t disk[CARDS_MAX];
+        if (read_cards_file(path, disk, size) || read_cards_file(backup, disk, size)) {
+            for (i = 0; i < size; i++)
+                if (disk[i] > merged[i])
+                    merged[i] = disk[i];
+        }
+    }
+    file = fopen(temporary, "wb");
+    complete = file && fwrite(merged, 1, size, file) == size;
+    if (file && fclose(file) != 0)
+        complete = 0;
+    if (!complete) {
+        if (file)
+            remove(temporary);
+        fprintf(stderr, "cards: could not write %s; keeping previous cards\n", path);
+        return;
+    }
+    remove(backup);
+    rename(path, backup);
+    if (rename(temporary, path) != 0)
+        fprintf(stderr, "cards: could not replace %s\n", path);
 }

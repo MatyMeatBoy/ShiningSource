@@ -63,7 +63,8 @@ enum {
     SS_OPTION_QOL_NEXT_EXP,/* ss_qol_set_next_exp(value) */
     SS_OPTION_QOL_QUICK_SWAP,/* ss_qol_set_quick_swap(value) */
     SS_OPTION_QOL_FORGE,/* ss_qol_set_forge(value) */
-    SS_OPTION_QOL_FAST_DIALOGS /* ss_qol_set_fast_dialogs(value) */
+    SS_OPTION_QOL_FAST_DIALOGS,/* ss_qol_set_fast_dialogs(value) */
+    SS_OPTION_QOL_CARDS /* ss_qol_set_cards(value) */
 };
 
 extern const uint32_t *ss_bridge;

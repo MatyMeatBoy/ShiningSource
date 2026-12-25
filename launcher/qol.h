@@ -33,6 +33,7 @@ static void qol_environment()
     SetEnvironmentVariableA("SS_QOL_QUICK_SWAP", setting("qol_quick_swap", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_QOL_FORGE", setting("qol_forge", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_QOL_FAST_DIALOGS", setting("qol_fast_dialogs", "0") == "1" ? "1" : nullptr);
+    SetEnvironmentVariableA("SS_QOL_CARDS", setting("qol_cards", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_SHADER", setting("shader").empty() ? nullptr : setting("shader").c_str());
     SetEnvironmentVariableA("SS_GBA_COLOR", setting("gba_color", "0") == "1" ? "1" : nullptr);
     SetEnvironmentVariableA("SS_KEYS_QOL", setting("keys_qol").empty() ? nullptr : setting("keys_qol").c_str());
@@ -162,6 +163,13 @@ static void qol_page(const ImVec4 &gold, const ImVec4 &dim)
     }
     ImGui::TextWrapped("%s", text("Renders dialog text instantly and lets you hold B or Start to advance and close normal dialogs (pausing on Yes/No choices).",
                                   "Muestra el texto al instante y permite mantener B o Start para avanzar y cerrar di\xC3\xA1logos normales (se detiene en elecciones S\xC3\xAD/No)."));
+    bool cards = setting("qol_cards", "0") == "1";
+    if (ImGui::Checkbox(text("Global monster cards", "Cartas de monstruos globales"), &cards)) {
+        settings["qol_cards"] = cards ? "1" : "0";
+        save_settings();
+    }
+    ImGui::TextWrapped("%s", text("Shares collected monster cards across all character slots using a separate .cards file.",
+                                  "Comparte las cartas de monstruos entre todos los personajes usando un archivo .cards separado."));
     static const char *const shaders[] = { "Off", "Sharp Bilinear", "LCD Grid", "LCD RGB", "Scanlines", "CRT", "Scale2x" };
     int shader = atoi(setting("shader", "0").c_str());
     if (shader < 0 || shader > 6) shader = 0;
