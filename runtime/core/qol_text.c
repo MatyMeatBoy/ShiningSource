@@ -130,7 +130,7 @@ void ss_qol_forge_lines(char lines[LINES][WIDTH + 1], int filled, int other, uin
     } else {
         const char *kind = made <= 4 ? "Set" : made <= 10 ? ss_game_text("Weapon", "Arme", "Waffe", "Arma", "Arma")
                          : made <= 16 ? ss_game_text("Arm/Sh", "Cui/Bo", "Pan/Sc", "Cor/Sc", "Cor/Es")     /* robe, armour or shield */
-                         : made <= 22 ? ss_game_text("Hlm/Gl", "Csq/Ga", "Hlm/Ha", "Elm/Gu", "Cas/Gu") : "Extra";     /* hood, helmet or gloves */
+                         : made <= 22 ? ss_game_text("Hlm/Gl", "Cas/Ga", "Hlm/Ha", "Elm/Gu", "Cas/Gu") : "Extra";     /* hood, helmet or gloves */
         at = put(lines[0], 0, kind);
         at = put(lines[0], at, ss_game_text(" L", " N", " S", " L", " N"));
         put_number(lines[0], at, value < 100 ? 0 : value < 300 ? 1 : value < 500 ? 2 : 3);
