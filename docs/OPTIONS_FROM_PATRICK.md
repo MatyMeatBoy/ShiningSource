@@ -16,3 +16,5 @@ All of them are **off by default**. With an option off, the game runs as before 
 Shared cards keep the highest count of each card. Cards already merged into a character stay there when the option is turned off.
 
 The forging screen names what a recipe can give: `Arm/Sh` is a robe, armour or a shield; `Hlm/Gl` a hood, a helmet or gloves (one third each).
+
+Checked in the game on Windows, December 2026, always off against on: Evade at level 8 avoids 103 of 339 hits (0 of 312 off); Counter at level 8 answers 57 of 89 blocks (0 of 69 off); quick swap steps on the first press; the forging screen names what 25 combinations really gave, and its 30% came out in 1,393 of 4,400 tries; a character goes from 200 to 201, is saved and loaded, stops at 300 and keeps its level with the option off; two players online with the same and with different options. Not tried on a handheld yet.
