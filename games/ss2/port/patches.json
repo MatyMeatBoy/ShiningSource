@@ -435,6 +435,11 @@
    "why": "Fix text row span traversal: keep the requested row index stable, queue each newly marked contiguous span from its first row, and restrict flags to 20 rows. The old mixed-flag traversal reached flag[20], overwriting the adjacent glyph upload cursor and shifting item-description glyph bytes.",
    "find": "s32 sub_0801A664(u32 index, u32 count)\n{\n    u32 pending = 0;\n    u32 i;\n    u32 value;\n    void *destination;\n\n    for (i = 0; i < count; i++) {\n        value = gUnk_03005C40[index + i];\n        if (value == 0) {\n            gUnk_03005C40[index + i] = 1;\n            pending++;\n        } else {\n            if (pending != 0) {\n                destination = (void *)(0x0600E000 + index * 0x40);\n                sub_08001348(gUnk_03005740 + index * 0x40, destination, pending * 0x40);\n                index += pending;\n                pending = 0;\n            }\n            index++;\n        }\n    }\n    if (pending != 0) {\n        destination = (void *)(0x0600E000 + index * 0x40);\n        sub_08001348(gUnk_03005740 + index * 0x40, destination, pending * 0x40);\n    }\n}",
    "replace": "s32 sub_0801A664(u32 index, u32 count)\n{\n    u32 pending = 0;\n    u32 first = 0;\n    u32 i;\n    if (index >= 20)\n        count = 0;\n    else if (count > 20 - index)\n        count = 20 - index;\n    for (i = 0; i < count; i++) {\n        u32 row = index + i;\n        if (gUnk_03005C40[row] == 0) {\n            gUnk_03005C40[row] = 1;\n            if (pending == 0)\n                first = row;\n            pending++;\n        } else if (pending != 0) {\n            sub_08001348(gUnk_03005740 + first * 0x40,\n                        (void *)(0x0600E000 + first * 0x40), pending * 0x40);\n            pending = 0;\n        }\n    }\n    if (pending != 0)\n        sub_08001348(gUnk_03005740 + first * 0x40,\n                    (void *)(0x0600E000 + first * 0x40), pending * 0x40);\n    return 0;\n}"
+  },
+  {
+   "why": "Online: an enemy that was missing for one player, or there twice. See code_080153A4.c.",
+   "find": "        if (T015L_sub_08017EC8(arg0) == 0 && !(T015L_F7A & 8)) {",
+   "replace": "        extern int ss_enemy_drop(void *enemy, int far);\n        if (ss_enemy_drop(arg0, T015L_sub_08017EC8(arg0) == 0 && !(T015L_F7A & 8))) {"
   }
  ],
  "code_080659B0.c": [
@@ -532,6 +537,11 @@
    "why": "Wide and 4:3 pictures: the name over a player (ss2_08065BD0) is drawn straight into the sprite table, priority 0. Near the top of the field its first or last letters passed for the status display and were moved to the corner of the picture. Mark its entries as the world's (see code_08006D24.c, sub_08009014). Drawing only.",
    "find": "                draw66(player + 2, x - sub_0801A638(player + 2) * 4, y - 0x30);",
    "replace": "                {\n                    extern u32 ssOamUsed66 asm(\"gUnk_030028B4\");\n                    extern void ss_sprite_world_mark(u32, u32);\n                    u32 ssWorldFirst = ssOamUsed66;\n                    draw66(player + 2, x - sub_0801A638(player + 2) * 4, y - 0x30);\n                    ss_sprite_world_mark(ssWorldFirst, ssOamUsed66);\n                }"
+  },
+  {
+   "why": "Online: an enemy that was missing for one player, or there twice. See code_080153A4.c.",
+   "find": "& 0x4000) == 0) && sub_08017F7C(pos) == 0) || gLinkFlagByte != 0) {\n        return 0;\n    }",
+   "replace": "& 0x4000) == 0) && sub_08017F7C(pos) == 0) || gLinkFlagByte != 0) {\n        return 0;\n    }\n    {\n        extern int ss_enemy_wanted(const u8 *source, u32 kind, s32 *pos);\n        if (!ss_enemy_wanted((u8 *)*src, *(u8 *)(src + 1), pos))\n            return 0;\n    }"
   }
  ],
  "code_08067B4C.c": [
@@ -846,6 +856,21 @@
    "why": "Boss summon cleanup (opt-in, ss_fix_boss_summons in runtime/core/qol.c): some boss destructors (e.g. sub_080B22E8) zero gUnk_030056FC unconditionally when slot 0 is stopped, causing sub_080161A4's volatile mask check to skip stopping summoned enemy tasks in slots 1..4 on map exit/death. The cartridge does the same (its sub_080003A8 runs the destructor first), so with the option off nothing changes.",
    "find": "    var_r4_2 = 0;\n    maskPtr = (volatile s32 *)&gUnk_030056FC;\n    do {\n        bitMask = 1;\n        bitMask <<= var_r4_2;\n        if (*maskPtr & bitMask) {\n            sub_080003A8((s32)((u8 *)&gUnk_03004220 + (var_r4_2 * 0x28)));\n        }",
    "replace": "    var_r4_2 = 0;\n    maskPtr = (volatile s32 *)&gUnk_030056FC;\n    do {\n        extern int ss_fix_boss_summons(void);\n        s32 taskCtrl = (s32)((u8 *)&gUnk_03004220 + (var_r4_2 * 0x28));\n        bitMask = 1;\n        bitMask <<= var_r4_2;\n        if ((*maskPtr & bitMask) || (ss_fix_boss_summons() && sub_08000470((u32)taskCtrl) != 0)) {\n            sub_080003A8(taskCtrl);\n        }"
+  },
+  {
+   "why": "Online: an enemy that was missing for one player, or there twice. The host asks for an enemy when a player is within reach of a 32 by 32 box at its spawn point; the enemy then stays while a player is within reach of its own, smaller size, and every machine tested that by itself with the players' positions it had. Between the two boxes an enemy was made and dropped again every third frame, and one machine could drop it while another kept it, or be asked for it again while it still had it. Now, online only: the host asks with the enemy's own size (ss_enemy_wanted), says so when it drops one (message 0x88, remove the enemy with this number, which every version acts on), the others wait for that (two seconds with nobody near, for a host of an earlier version that does not say it), and a request for an enemy that is still here replaces it. Offline and over a cable everything is as it was.",
+   "find": "struct Record1681C { u8 *source; u8 kind, sound; u16 extra; };",
+   "replace": "int ss_net_msg_online(void);\nextern u16 ss_link153A4 asm(\"gUnk_030027D0\");\nextern s32 ss_send_remove(s32) asm(\"sub_08067C68\");\ns32 sub_08017EC8(u8 *arg0);\n#define SS_ONLINE_ENEMIES ((ss_link153A4 & 2) && ss_net_msg_online())\n/* The host: would the enemy of this spawn point stay if it were made now? */\nint ss_enemy_wanted(const u8 *source, u32 kind, s32 *pos)\n{\n    static u8 as[0x2E0];\n    const u8 *entry = source + (kind & 0x7F) * 8;\n    u32 flags = *(const u16 *)(entry + 8);\n    s32 index = (flags & 0xFFF) - 1;\n    const u8 *data;\n    if (!SS_ONLINE_ENEMIES || (flags & 0x6000) || index < 0)\n        return 1;\n    if (sub_0800CE30() != 0)\n        index += 0xC5;\n    data = (const u8 *)table1641C + index * 0xD8;\n    if ((kind & 0x80) && ((const s8 *)data)[0x47] != 0)\n        data += 0xD8;\n    *(s32 *)(as + 0x14) = pos[0];\n    *(s32 *)(as + 0x18) = pos[1];\n    as[0x22E] = data[0x2A];\n    as[0x22F] = data[0x2B];\n    return sub_08017EC8(as);\n}\n/* An enemy with nobody near (`far`): does this machine drop it now? */\nint ss_enemy_drop(u8 *enemy, int far)\n{\n    static u16 number[5];\n    static u8 frames[5];\n    u32 slot = *(u16 *)enemy, id = *(u16 *)(enemy + 2);\n    if (!SS_ONLINE_ENEMIES || slot > 4)\n        return far;\n    if (sub_08002204() != 0) {\n        if (far)\n            ss_send_remove(id);\n        return far;\n    }\n    if (!far || number[slot] != id)\n        frames[slot] = 0;\n    number[slot] = id;\n    return far && ++frames[slot] >= 120;\n}\n/* Not the host: is the enemy of this request still here? Then it goes first. */\nstatic int ss_enemy_still_here(u32 id, u32 source)\n{\n    u32 i;\n    int here = 0;\n    if (!SS_ONLINE_ENEMIES || sub_08002204() != 0)\n        return 0;\n    for (i = 0; i <= 4; i++) {\n        u8 *enemy = (u8 *)&poolObjects1641C[i];\n        if (((1 << i) & poolFlags1641C) && *(u16 *)(enemy + 2) == id && *(u32 *)(enemy + 0x2C) == source) {\n            *(u16 *)(enemy + 0x7A) |= 1;\n            here = 1;\n        }\n    }\n    return here;\n}\nstruct Record1681C { u8 *source; u8 kind, sound; u16 extra; };"
+  },
+  {
+   "why": "Online: an enemy that was missing for one player, or there twice. The host has decided that this enemy is there: the others do not test it again with positions of their own.",
+   "find": "        if (!(0x4000 & value) && position1681C(pos) == 0) break;",
+   "replace": "        if (!(0x4000 & value) && !(SS_ONLINE_ENEMIES && sub_08002204() == 0) && position1681C(pos) == 0) {\n            if (SS_ONLINE_ENEMIES)\n                ss_send_remove(state.index);    /* the others were asked for it too */\n            break;\n        }"
+  },
+  {
+   "why": "Online: an enemy that was missing for one player, or there twice. A copy that is still here goes before the new one is made.",
+   "find": "records1681C[index].kind == 0xFF || step1681C(&state) != 0)",
+   "replace": "records1681C[index].kind == 0xFF || (!ss_enemy_still_here(state.index, (u32)state.source) && step1681C(&state) != 0))"
   }
  ],
  "code_0805A630.c": [
