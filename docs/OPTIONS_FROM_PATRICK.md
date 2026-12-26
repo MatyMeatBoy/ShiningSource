@@ -15,6 +15,4 @@ All of them are **off by default**. With an option off, the game runs as before 
 
 Shared cards keep the highest count of each card. Cards already merged into a character stay there when the option is turned off.
 
-## What was checked
-
-On Windows: 3,000 frames identical to 0.9.7 with every option off; the status and forging screens in the five languages; 12,000 frames and a save with all eight on; unit tests of the rules (`tools/tests/test_qol_options.py`). Not played yet: a fight with Evade or Counter, quick swap, forging with materials on the bench, levels above 200, any of them online or on a handheld.
+The forging screen names what a recipe can give: `Arm/Sh` is a robe, armour or a shield; `Hlm/Gl` a hood, a helmet or gloves (one third each).

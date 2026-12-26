@@ -93,7 +93,8 @@ void ss_qol_next_exp_draw(void)
             make_tile(tiles + i * 8, letter(word[i]), outline, ink);
             map[2 * 32 + 12 + i] = (uint16_t)(0xF1F0 + i);
         }
-    missing = sub_0801E4B0();
+    missing = *(const uint32_t *)(uintptr_t)(*(const uint32_t *)(uintptr_t)0x030034E0u + 0x20) > ss_qol_level_cap_max_n()
+            ? 0 : sub_0801E4B0();           /* nothing more to reach at the highest level */
     sub_08065504(0x1C, 2, missing > 0 ? missing : 0, 2, 10);
 }
 
@@ -128,8 +129,8 @@ void ss_qol_forge_lines(char lines[LINES][WIDTH + 1], int filled, int other, uin
         put(lines[0], 0, ss_game_text("LowValue", "Faible", "Zu wenig", "Basso", "PocoValor"));
     } else {
         const char *kind = made <= 4 ? "Set" : made <= 10 ? ss_game_text("Weapon", "Arme", "Waffe", "Arma", "Arma")
-                         : made <= 16 ? ss_game_text("Armor", "Armure", "Panzer", "Veste", "Coraza")
-                         : made <= 22 ? ss_game_text("Shield", "Ecu", "Schild", "Scudo", "Escudo") : "Extra";
+                         : made <= 16 ? ss_game_text("Arm/Sh", "Cui/Bo", "Pan/Sc", "Cor/Sc", "Cor/Es")     /* robe, armour or shield */
+                         : made <= 22 ? ss_game_text("Hlm/Gl", "Csq/Ga", "Hlm/Ha", "Elm/Gu", "Cas/Gu") : "Extra";     /* hood, helmet or gloves */
         at = put(lines[0], 0, kind);
         at = put(lines[0], at, ss_game_text(" L", " N", " S", " L", " N"));
         put_number(lines[0], at, value < 100 ? 0 : value < 300 ? 1 : value < 500 ? 2 : 3);

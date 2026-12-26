@@ -81,7 +81,7 @@ int main(void) {
 static int language;
 enum ss_game_language ss_game_language_current(void) { return language; }
 int ss_qol_next_exp(void) { return 0; } int ss_qol_forge(void) { return 0; }
-void sub_08065504(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e) {} int32_t sub_0801E4B0(void) { return 0; }
+void sub_08065504(int32_t a, int32_t b, int32_t c, int32_t d, int32_t e) {} int32_t sub_0801E4B0(void) { return 0; } uint32_t ss_qol_level_cap_max_n(void) { return 198; }
 uint32_t sub_08084200(const uint8_t *s) { return 0; }
 int main(void) {
     static const int made[] = { 0, 1, 5, 11, 17, 23 }, value[] = { 0, 50, 100, 300, 500, 99999 }, luck[] = { 0, 30000, 65534, 65535, 70000 };
