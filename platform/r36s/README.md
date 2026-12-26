@@ -105,4 +105,4 @@ unlock on the console.
 
 ### Status
 
-Tested in an emulated R36S (QEMU, four Cortex-A35, a dArkOS root and Ubuntu 20.04's glibc 2.31, a virtio-gpu screen through DRM): the same game frame by frame and identical pictures as on PC. An earlier build (December 2026) worked on a physical R36H: picture on its panel, controls and achievements. This version has not been tried on a handheld yet.
+Tested in an emulated R36S (QEMU, four Cortex-A35, a dArkOS root and Ubuntu 20.04's glibc 2.31, a virtio-gpu screen through DRM): the same game frame by frame and identical pictures as on PC. On a physical R36H, the build of 25 December 2026 (`81d0bf0`) held 59.8-59.9 frames per second at the title and while saving and loading, and closed with Select+Start in under a second. Online play against another machine and the options in [OPTIONS_FROM_PATRICK.md](../../docs/OPTIONS_FROM_PATRICK.md) have not been tried on a handheld yet.

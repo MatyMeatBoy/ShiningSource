@@ -14,3 +14,7 @@ All of them are **off by default**. With an option off, the game runs as before 
 | Level up to 300 | `qol_level_cap` / `SS_QOL_LEVEL_CAP` | The cartridge stops at 200. A character above 200 keeps its level if the option is turned off. |
 
 Shared cards keep the highest count of each card. Cards already merged into a character stay there when the option is turned off.
+
+## What was checked
+
+On Windows: 3,000 frames identical to 0.9.7 with every option off; the status and forging screens in the five languages; 12,000 frames and a save with all eight on; unit tests of the rules (`tools/tests/test_qol_options.py`). Not played yet: a fight with Evade or Counter, quick swap, forging with materials on the bench, levels above 200, any of them online or on a handheld.
