@@ -450,7 +450,14 @@ static void kms_crash_close(void)
         nap(10);
 }
 
-/* The panel's thread, each time it looks: a crash elsewhere, or a signal the game does not answer in two seconds. */
+/* The host's saves (runtime/host64/host_linux.c): is one being written, and write to the card what still waits. */
+extern int ss_host_saving(void) __attribute__((weak));
+extern void ss_host_save_through(void) __attribute__((weak));
+
+static int kms_saving(void) { return ss_host_saving && ss_host_saving(); }
+
+/* The panel's thread, each time it looks: a crash elsewhere, or a signal the game does not answer in two seconds.
+ * A slow card is no silence: while a save is written the game has up to 20 seconds, and it leaves by itself after. */
 static void kms_guard(void)
 {
     static uint64_t asked;
@@ -461,8 +468,13 @@ static void kms_guard(void)
     }
     if (fb_signal && !asked)
         asked = clock_ns();
-    if (asked && clock_ns() - asked > 2000000000u && kms_close_here())
+    if (asked && clock_ns() - asked > 2000000000u && (!kms_saving() || clock_ns() - asked > 20000000000u) && kms_close_here()) {
+        for (int i = 0; i < 500 && kms_saving(); i++)       /* one begun meanwhile */
+            nap(10);
+        if (ss_host_save_through)
+            ss_host_save_through();
         _exit(128 + fb_signal);
+    }
 }
 
 /* The lock for the panel's thread: whoever holds it may have crashed or be stuck. */

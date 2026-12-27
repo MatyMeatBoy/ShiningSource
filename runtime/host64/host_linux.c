@@ -206,21 +206,59 @@ static void b_stack_bounds(uint32_t low, uint32_t high) { (void)low; (void)high;
 
 static FILE *files[32];
 
+/* For the panel's guard (runtime/plat/fbdev_linux.c), which ends a program that does not answer a signal: is a file
+ * being written? A save is several calls one after the other, so it lasts until a moment after the last of them. */
+static int save_calls;                  /* under way; the game's thread and the one that writes through */
+static uint64_t save_seen_ns;           /* the end of the last one */
+
+static uint64_t save_clock(void)
+{
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec;
+}
+
+static void save_begins(void) { __atomic_add_fetch(&save_calls, 1, __ATOMIC_SEQ_CST); }
+
+static void save_ends(void)
+{
+    __atomic_store_n(&save_seen_ns, save_clock(), __ATOMIC_SEQ_CST);
+    __atomic_sub_fetch(&save_calls, 1, __ATOMIC_SEQ_CST);
+}
+
+int ss_host_saving(void)
+{
+    uint64_t seen;
+    if (__atomic_load_n(&save_calls, __ATOMIC_SEQ_CST))
+        return 1;
+    seen = __atomic_load_n(&save_seen_ns, __ATOMIC_SEQ_CST);
+    return seen && save_clock() - seen < 300000000u;
+}
+
 static int b_write(int handle, uint32_t data, uint32_t size)
 {
     FILE *file = handle == 1 ? stdout : handle == 2 ? stderr : (handle >= 3 && handle < 32) ? files[handle] : NULL;
-    int put = file ? (int)fwrite(PTR(data), 1, size, file) : -1;
-    if (handle <= 2 && file)
+    int put;
+    if (handle > 2)
+        save_begins();
+    put = file ? (int)fwrite(PTR(data), 1, size, file) : -1;
+    if (handle > 2)
+        save_ends();
+    else if (file)
         fflush(file);
     return put;
 }
 
 static int b_open(uint32_t path, uint32_t mode)
 {
-    int i;
+    int i, writes = strpbrk(PTR(mode), "wa+") != NULL;
     for (i = 3; i < 32; i++) {
         if (!files[i]) {
+            if (writes)
+                save_begins();
             files[i] = fopen(PTR(path), PTR(mode));
+            if (writes)
+                save_ends();
             return files[i] ? i : 0;
         }
     }
@@ -236,13 +274,25 @@ static int b_close(int handle)
 {
     int result = -1;
     if (handle >= 3 && handle < 32 && files[handle]) {
+        int writes = (fcntl(fileno(files[handle]), F_GETFL) & O_ACCMODE) != O_RDONLY;
+        if (writes)
+            save_begins();
         result = fclose(files[handle]);
+        if (writes)
+            save_ends();
         files[handle] = NULL;
     }
     return result;
 }
 
-static int b_remove(uint32_t path) { return remove(PTR(path)); }
+static int b_remove(uint32_t path)
+{
+    int result;
+    save_begins();
+    result = remove(PTR(path));
+    save_ends();
+    return result;
+}
 
 /* A save is renamed into place (core/flash.c, core/qol.c), which outlives a crash of the program but not a console
  * switched off before the card has the data. A thread writes it through half a second after the last rename, so that
@@ -254,8 +304,11 @@ static unsigned through_change;
 
 static void write_through(void)
 {
+    static pthread_mutex_t one = PTHREAD_MUTEX_INITIALIZER;     /* at exit: what the thread has begun is waited for */
     char paths[4][600];
     int count, fd;
+    save_begins();
+    pthread_mutex_lock(&one);
     pthread_mutex_lock(&through_lock);
     count = through_count;
     memcpy(paths, through_path, sizeof paths);
@@ -276,7 +329,12 @@ static void write_through(void)
             close(fd);
         }
     }
+    pthread_mutex_unlock(&one);
+    save_ends();
 }
+
+/* The guard ends the program without the exit handlers: the card gets what is left first. */
+void ss_host_save_through(void) { write_through(); }
 
 static void *through_main(void *unused)
 {
@@ -307,8 +365,11 @@ static int b_rename(uint32_t from, uint32_t to)
 {
     static int registered;
     const char *path = PTR(to), *ending = strrchr(path, '.');
-    int result = rename(PTR(from), path), i, start = 0;
+    int result, i, start = 0;
     pthread_t thread;
+    save_begins();
+    result = rename(PTR(from), path);
+    save_ends();
     if (result != 0 || strlen(path) >= sizeof through_path[0] || (ending && (!strcmp(ending, ".bak") || !strcmp(ending, ".damaged"))))
         return result;
     if (!registered) {

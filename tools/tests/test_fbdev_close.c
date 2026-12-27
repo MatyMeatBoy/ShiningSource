@@ -1,6 +1,9 @@
 /* The panel given back in order (runtime/plat/fbdev_linux.c), against a pretended DRM card: no mode set while a flip
  * is pending, the leaving signals blocked while the menu comes back, buffers freed last, one closer only.
- * cc -O1 -g -Iruntime/include -o /tmp/t tools/tests/test_fbdev_close.c -lpthread && for w in exit term hung late pipe crash threadcrash restart slack; do /tmp/t $w; done */
+ * cc -O1 -g -Iruntime/include -o /tmp/t tools/tests/test_fbdev_close.c -lpthread && for w in exit term hung late pipe crash threadcrash restart slack; do /tmp/t $w; done
+ * With the host's saves, on a card that is slow to write (the guard must not cut one):
+ * sed -n '/^static FILE \*files\[32\]/,/^static int b_getenv/{/^static int b_getenv/!p}' runtime/host64/host_linux.c > /tmp/saves.inc
+ * cc -O1 -g -DSAVES_SOURCE='"/tmp/saves.inc"' -Iruntime/include -o /tmp/s tools/tests/test_fbdev_close.c -lpthread && for w in slowsave slowthrough unsaved; do (cd $(mktemp -d) && /tmp/s $w); done */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -28,7 +31,7 @@
 #endif
 
 enum { CARD = 77, MENU = 500 };
-struct shared { int bad, menu, sets, freed, closed; char why[200]; };
+struct shared { int bad, menu, sets, freed, closed, saved, through; char why[200]; };
 static struct shared *seen;
 static int flip_pending, current = MENU, next_fb = 10;
 static uint64_t flip_due, flip_data;
@@ -108,6 +111,38 @@ static ssize_t fake_read(int fd, void *to, size_t n)
 #endif
 #include FBDEV_SOURCE
 
+#ifdef SAVES_SOURCE
+/* The host's own file services; the card takes card_ms for each file it closes or writes through. */
+#undef open
+#undef close
+#undef read
+static int card_ms;
+static int slow_fsync(int fd) { usleep(card_ms * 1000); seen->through++; return fsync(fd); }
+static int slow_fclose(FILE *f) { usleep(card_ms * 1000); return fclose(f); }
+#define PTR(a) ((void *)(uintptr_t)(a))
+#define fsync slow_fsync
+#define fclose slow_fclose
+#include SAVES_SOURCE
+#undef fsync
+#undef fclose
+static uint32_t low(const char *text)           /* the image's addresses have 32 bits */
+{
+    static char *next;
+    char *at;
+    if (!next) next = (mmap)(NULL, 0x20000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
+    at = next; next += strlen(text) + 1;
+    return (uint32_t)(uintptr_t)strcpy(at, text);
+}
+/* One save as core/flash.c writes it: two sectors, each the whole file, put in place by its name. */
+static void save_twice(char with)
+{
+    char text[2] = { with, 0 };
+    uint32_t part = low("t.tmp"), whole = low("t.sav"), letter = low(text), mode = low("wb");
+    for (int i = 0; i < 2; i++) { int f = b_open(part, mode); b_write(f, letter, 1); b_close(f); b_rename(part, whole); }
+    seen->saved = 1;
+}
+#endif
+
 static uint32_t picture[320 * 240];
 static void frames(int n) { while (n--) { ss_fb_present_canvas(picture, 320, 240, 1, picture, 320, 0, 0, 320, 240); } }
 static void *noise(void *pid) { for (int i = 0; i < 400; i++) { kill(*(pid_t *)pid, SIGTERM); usleep(500); } return NULL; }
@@ -141,7 +176,7 @@ int main(int argc, char **argv)
     setenv("SS_FBDEV", "/dev/null", 1);
     setenv("SS_PEAKS", "1", 0);
     if (!strcmp(how, "slack")) { slow = 8; return slack(); }
-    for (int round = 0; round < 12; round++) {
+    for (int round = 0; round < (strstr(how, "slow") ? 3 : 12); round++) {
         pid_t child;
         memset(seen, 0, sizeof *seen);
         fflush(stdout);
@@ -159,14 +194,22 @@ int main(int argc, char **argv)
             if (!strcmp(how, "pipe")) { int p[2]; pipe(p); close(p[0]); dup2(p[1], 2); setvbuf(stderr, NULL, _IONBF, 0); raise(SIGTERM); fprintf(stderr, "leaving\n"); exit(0); }
             if (!strcmp(how, "crash")) { if (round & 1) pthread_mutex_lock(&kms_lock); frames(round & 1 ? 0 : 1); *(volatile int *)8 = 1; }
             if (!strcmp(how, "threadcrash")) { frames(1); pthread_kill(kms_thread, SIGSEGV); for (;;) frames(1); }
+#ifdef SAVES_SOURCE
+            if (!strcmp(how, "slowsave")) { card_ms = 1500; raise(SIGTERM); save_twice('n'); card_ms = 0; frames(1); exit(0); }     /* 3 s of saving, then it leaves by itself */
+            if (!strcmp(how, "slowthrough")) { save_twice('n'); card_ms = 3000; raise(SIGTERM); exit(0); }                      /* the exit waits for the card */
+            if (!strcmp(how, "unsaved")) { save_twice('n'); raise(SIGTERM); if (round & 1) pthread_mutex_lock(&kms_lock); for (;;) sleep(1); }     /* saved, then hung */
+#endif
             _exit(97);
         }
         waitpid(child, &status, 0);
-        int crash = strstr(how, "crash") != NULL, hung = !strcmp(how, "hung");
+        int crash = strstr(how, "crash") != NULL, hung = !strcmp(how, "hung") || !strcmp(how, "unsaved");
         int late = !strcmp(how, "late") && WIFEXITED(status) && WEXITSTATUS(status) == 143;
         int ended = late ? 1 : crash ? WIFSIGNALED(status) && WTERMSIG(status) == SIGSEGV : WIFEXITED(status) && WEXITSTATUS(status) == (hung ? 143 : 0);
+        if ((!strncmp(how, "slow", 4) || !strcmp(how, "unsaved")) && (!seen->saved || !seen->through || access("t.sav", R_OK) != 0)) seen->bad++;
+        remove("t.sav");
         if (seen->bad || seen->menu != 1 || !ended || (!crash && !hung && !late && (seen->freed != 6 || seen->closed != 1))) {
             failures++;
+            printf("saved %d, through %d; ", seen->saved, seen->through);
             printf("%s %d: status %x, menu %d, freed %d, closed %d, %s\n", how, round, status, seen->menu, seen->freed, seen->closed, seen->why);
         }
     }
