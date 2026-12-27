@@ -120,7 +120,7 @@ class AchievementsTest(unittest.TestCase):
             shutil.copy2(sdl/'bin/SDL3.dll',directory/'SDL3.dll')
             def run_fixture(install, *args, **overrides):
                 env = {name: value for name, value in os.environ.items()
-                       if name not in {'SS_CHEATS', 'SS_LANG', 'SS_FRAMES'} and not name.startswith('SS_RA_')}
+                       if name not in {'SS_CHEATS', 'SS_FRAMES'} and not name.startswith('SS_RA_')}
                 env.update(APPDATA=str(install), **overrides)
                 return subprocess.run([str(directory/'test.exe'), str(install), *args],
                                       capture_output=True, text=True, env=env)

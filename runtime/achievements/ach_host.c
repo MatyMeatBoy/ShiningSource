@@ -25,7 +25,8 @@
  * A Rebel run never creates the client: no connection is made at all, nothing is queued.
  *
  * Outside Windows the state is also written for the player to read on the card: retroachievements_estado.txt in
- * SS_RA_DIR (the account's name, connected or not, unlocks waiting, the console's clock). Never the token.
+ * SS_RA_DIR (the account's name, connected or not, unlocks waiting, the console's clock), in the game's language.
+ * Never the token.
  *
  * Environment:
  *   SS_RA_DIR                the achievements folder (the launcher's on Windows, the port's on a handheld).
@@ -34,7 +35,6 @@
  *                            handhelds, ga36-env.sh / r36s-env.sh). Otherwise the account's set is only evaluated.
  *   SS_RA_SHARED_AUTH=file   Linux: another game's retroachievements.auth on the same card, used when SS_RA_DIR has
  *                            none (RetroAchievements tokens belong to the account, not to a game).
- *   SS_LANG=es               the status file in Spanish (notices follow the game's language).
  *   SS_RA_TEST_NOTICE=text   tests: show this as an unlocked achievement two seconds into the run, with the
  *                            image SS_RA_TEST_ICON (a PNG file) if given. #72483: that achievement of the set, as
  *                            its unlock would show it (nothing is recorded).
@@ -77,14 +77,9 @@ static char folder_utf8[2048];          /* SS_RA_DIR */
 static const uint8_t *rom_bytes;        /* only during ss_ach_start */
 static size_t rom_size;
 static char local_hash[33];
-static int active, rebel_run, spanish, announced, was_online, submitting;
+static int active, rebel_run, announced, was_online, submitting;
 static unsigned long frames;
 static const uint8_t *ewram_at, *iwram_at;     /* ss_ach_set_memory; NULL: the console's own addresses */
-
-static const char *say(const char *english, const char *spanish_text)
-{
-    return spanish ? spanish_text : english;
-}
 
 /* A notice is read inside the game: in the language on the screen. Until the game has set its own (the first frames, where
  * the screen says English) it is the one the game starts with, read once: a choice made in Options holds from the next start. */
@@ -484,7 +479,7 @@ static unsigned status_pending = (unsigned)-1;
 static void status_update(int force)
 {
     char text[1400], account[200], state[600], *at = text;
-    const char *user = ra ? KhRaUser(ra) : "";
+    const char *user = ra ? KhRaUser(ra) : "", *said, *why = "";
     unsigned pending;
     time_t now = time(NULL);
     FILE *file;
@@ -494,49 +489,78 @@ static void status_update(int force)
         status_pending = ra ? KhRaPendingCount(ra) : 0;
     pending = status_pending;
     if (user[0])
-        snprintf(account, sizeof account, "%s: %s%s", say("Account", "Cuenta"), user,
-                 ra && KhRaShared(ra) ? say(" (the sign-in of ReKHCoM on this card)", " (la sesion de ReKHCoM en esta tarjeta)") : "");
+        snprintf(account, sizeof account, "%s: %s%s", note("Account", "Compte", "Konto", "Account", "Cuenta"), user,
+                 ra && KhRaShared(ra) ? note(" (the sign-in of ReKHCoM on this card)", " (la connexion de ReKHCoM sur cette carte)",
+                                             " (die Anmeldung von ReKHCoM auf dieser Karte)", " (l'accesso di ReKHCoM su questa scheda)",
+                                             " (la sesión de ReKHCoM en esta tarjeta)") : "");
     else
-        snprintf(account, sizeof account, "%s", say("Account: none linked", "Cuenta: ninguna vinculada"));
+        snprintf(account, sizeof account, "%s", note("Account: none linked", "Compte : aucun compte lié", "Konto: keines verknüpft",
+                                                     "Account: nessuno collegato", "Cuenta: ninguna vinculada"));
     if (rebel_run)
-        snprintf(state, sizeof state, "%s", say("Rebel mode (cheats): achievements stay on this console, nothing is sent to RetroAchievements.",
-                                                "Modo Rebelde (trucos): los logros quedan en esta consola, nada se envia a RetroAchievements."));
+        said = note("Rebel mode (cheats): achievements stay on this console, nothing is sent to RetroAchievements.",
+                    "Mode Rebelle (triches) : les succès restent sur cette console, rien n'est envoyé à RetroAchievements.",
+                    "Rebellen-Modus (Cheats): Erfolge bleiben auf dieser Konsole, nichts wird an RetroAchievements gesendet.",
+                    "Modalità Ribelle (trucchi): gli obiettivi restano su questa console, nulla viene inviato a RetroAchievements.",
+                    "Modo Rebelde (trucos): los logros quedan en esta consola, nada se envía a RetroAchievements.");
     else if (!user[0])
-        snprintf(state, sizeof state, "%s", say("Achievements stay on this console. To send them to RetroAchievements, link this card "
-                                                "from a PC with internet (README.md, Achievements; on the GA36: "
-                                                "Vincular-RetroAchievements-ShiningSource.bat in this folder).",
-                                                "Los logros quedan en esta consola. Para enviarlos a RetroAchievements, vincula esta tarjeta "
-                                                "desde un PC con internet (README.md, Logros; en la GA36: "
-                                                "Vincular-RetroAchievements-ShiningSource.bat en esta carpeta)."));
+        said = note("Achievements stay on this console. To send them to RetroAchievements, link this card from a PC with internet "
+                    "(README.md, Achievements; on the GA36: Vincular-RetroAchievements-ShiningSource.bat in this folder).",
+                    "Les succès restent sur cette console. Pour les envoyer à RetroAchievements, liez cette carte depuis un PC connecté à Internet "
+                    "(README.md, Achievements ; sur la GA36 : Vincular-RetroAchievements-ShiningSource.bat dans ce dossier).",
+                    "Erfolge bleiben auf dieser Konsole. Um sie an RetroAchievements zu senden, verknüpfe diese Karte an einem PC mit Internet "
+                    "(README.md, Achievements; auf der GA36: Vincular-RetroAchievements-ShiningSource.bat in diesem Ordner).",
+                    "Gli obiettivi restano su questa console. Per inviarli a RetroAchievements, collega questa scheda da un PC con internet "
+                    "(README.md, Achievements; sulla GA36: Vincular-RetroAchievements-ShiningSource.bat in questa cartella).",
+                    "Los logros quedan en esta consola. Para enviarlos a RetroAchievements, vincula esta tarjeta desde un PC con internet "
+                    "(README.md, Logros; en la GA36: Vincular-RetroAchievements-ShiningSource.bat en esta carpeta).");
     else if (!KhRaEnabled(ra))
-        snprintf(state, sizeof state, "%s", say("The account is switched off (retroachievements.ini: enabled=0).",
-                                                "La cuenta esta desactivada (retroachievements.ini: enabled=0)."));
+        said = note("The account is switched off (retroachievements.ini: enabled=0).", "Le compte est désactivé (retroachievements.ini: enabled=0).",
+                    "Das Konto ist abgeschaltet (retroachievements.ini: enabled=0).", "L'account è disattivato (retroachievements.ini: enabled=0).",
+                    "La cuenta está desactivada (retroachievements.ini: enabled=0).");
     else if (!submitting)
-        snprintf(state, sizeof state, "%s", say("Sending is off (SS_RA_SUBMIT=0, or a test run): achievements stay on this console.",
-                                                "El envio esta desactivado (SS_RA_SUBMIT=0, o una prueba): los logros quedan en esta consola."));
+        said = note("Sending is off (SS_RA_SUBMIT=0, or a test run): achievements stay on this console.",
+                    "L'envoi est désactivé (SS_RA_SUBMIT=0, ou un test) : les succès restent sur cette console.",
+                    "Das Senden ist aus (SS_RA_SUBMIT=0 oder ein Testlauf): Erfolge bleiben auf dieser Konsole.",
+                    "L'invio è disattivato (SS_RA_SUBMIT=0, o una prova): gli obiettivi restano su questa console.",
+                    "El envío está desactivado (SS_RA_SUBMIT=0, o una prueba): los logros quedan en esta consola.");
     else if (account_sync_enabled())
-        snprintf(state, sizeof state, "%s", say("Connected: achievements are sent to RetroAchievements (softcore).",
-                                                "Conectado: los logros se envian a RetroAchievements (softcore)."));
+        said = note("Connected: achievements are sent to RetroAchievements (softcore).", "Connecté : les succès sont envoyés à RetroAchievements (softcore).",
+                    "Verbunden: Erfolge werden an RetroAchievements gesendet (softcore).", "Connesso: gli obiettivi vengono inviati a RetroAchievements (softcore).",
+                    "Conectado: los logros se envían a RetroAchievements (softcore).");
     else if (KhRaBusy(ra))
-        snprintf(state, sizeof state, "%s", say("Connecting to RetroAchievements...", "Conectando con RetroAchievements..."));
+        said = note("Connecting to RetroAchievements...", "Connexion à RetroAchievements...", "Verbindung mit RetroAchievements...",
+                    "Connessione a RetroAchievements...", "Conectando con RetroAchievements...");
     else if (KhRaSslMissing())
-        snprintf(state, sizeof state, "%s", say("No OpenSSL (libssl.so.3 / libssl.so.1.1) on this system: achievements are kept and wait.",
-                                                "Sin OpenSSL (libssl.so.3 / libssl.so.1.1) en este sistema: los logros se guardan y esperan."));
-    else
-        snprintf(state, sizeof state, KhRaStatus(ra)[0] ? "%s (%s)" : "%s", say("Not connected: achievements earned here are sent the next time the game starts "
-                                                     "with internet.",
-                                                     "Sin conexion: los logros se enviaran la proxima vez que el juego arranque con internet."),
-                 KhRaStatus(ra));
+        said = note("No OpenSSL (libssl.so.3 / libssl.so.1.1) on this system: achievements are kept and wait.",
+                    "Pas d'OpenSSL (libssl.so.3 / libssl.so.1.1) sur ce système : les succès sont gardés et attendent.",
+                    "Kein OpenSSL (libssl.so.3 / libssl.so.1.1) auf diesem System: Erfolge werden behalten und warten.",
+                    "Manca OpenSSL (libssl.so.3 / libssl.so.1.1) su questo sistema: gli obiettivi vengono conservati e attendono.",
+                    "Sin OpenSSL (libssl.so.3 / libssl.so.1.1) en este sistema: los logros se guardan y esperan.");
+    else {
+        said = note("Not connected: achievements earned here are sent the next time the game starts with internet.",
+                    "Pas de connexion : les succès obtenus ici seront envoyés au prochain démarrage du jeu avec Internet.",
+                    "Nicht verbunden: Hier erzielte Erfolge werden beim nächsten Spielstart mit Internet gesendet.",
+                    "Nessuna connessione: gli obiettivi ottenuti qui saranno inviati al prossimo avvio del gioco con internet.",
+                    "Sin conexión: los logros se enviarán la próxima vez que el juego arranque con internet.");
+        why = note(KhRaStatus(ra), "", "", "", "");       /* the client's reason exists in English only */
+    }
+    snprintf(state, sizeof state, why[0] ? "%s (%s)" : "%s", said, why);
     at += snprintf(at, sizeof text, "%s\n%s\n", account, state);
     at += snprintf(at, sizeof text - (size_t)(at - text), "%s: %u\n%s: %u/%u\n",
-                   say("Waiting to be sent", "Pendientes de enviar"), pending,
-                   say(rebel_run ? "Rebel achievements on this console" : "Achievements on this console",
-                       rebel_run ? "Logros rebeldes en esta consola" : "Logros en esta consola"), local_earned, local_total);
+                   note("Waiting to be sent", "En attente d'envoi", "Noch zu senden", "In attesa di invio", "Pendientes de enviar"), pending,
+                   rebel_run ? note("Rebel achievements on this console", "Succès rebelles sur cette console", "Rebellen-Erfolge auf dieser Konsole",
+                                    "Obiettivi ribelli su questa console", "Logros rebeldes en esta consola")
+                             : note("Achievements on this console", "Succès sur cette console", "Erfolge auf dieser Konsole",
+                                    "Obiettivi su questa console", "Logros en esta consola"), local_earned, local_total);
     if (!force && !strcmp(text, status_last))
         return;
     memcpy(status_last, text, sizeof text);
     if ((file = open_in_folder("retroachievements_estado.txt", "w")) != NULL) {
-        fprintf(file, "%s%s: %s", text, say("Console clock", "Hora de la consola"), ctime(&now));
+        char clock_text[40] = "";
+        struct tm *local = localtime(&now);
+        if (local)
+            strftime(clock_text, sizeof clock_text, "%Y-%m-%d %H:%M:%S", local);
+        fprintf(file, "%s%s: %s\n", text, note("Console clock", "Heure de la console", "Uhrzeit der Konsole", "Ora della console", "Hora de la consola"), clock_text);
         fclose(file);
     }
 }
@@ -548,11 +572,10 @@ static void status_update(int force) { (void)force; }
 
 void ss_ach_start(const uint8_t *rom, size_t size)
 {
-    const char *text = getenv("SS_LANG"), *cheats = getenv("SS_CHEATS");
+    const char *cheats = getenv("SS_CHEATS");
     rom_bytes = rom;
     rom_size = size;
     start_language = ss_game_language_from_id((unsigned)ss_game_language_preference());
-    spanish = text && text[0] == 'e' && text[1] == 's';
     rebel_run = cheats && cheats[0];            /* the rule of core/rebel.c */
     active = path_from_env("SS_RA_DIR", folder_utf8, sizeof folder_utf8);
     if (active) {
